@@ -48,6 +48,7 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
   const [selectedRim, setSelectedRim] = useState<number | 'all'>('all');
   const [selectedBrand, setSelectedBrand] = useState<string | 'all'>('all');
   const [selectedType, setSelectedType] = useState<string>('all');
+  const [apartadoFilter, setApartadoFilter] = useState<'all' | 'reserved' | 'available'>('all');
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
   const [pasteData, setPasteData] = useState('');
@@ -134,9 +135,18 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
         if ((t.tireType || 'Auto') !== selectedType) return false;
       }
 
+      // Apartado filter
+      if (apartadoFilter === 'reserved') {
+        if ((t.totalReserved || 0) <= 0) return false;
+      }
+      if (apartadoFilter === 'available') {
+        const avail = t.availableStock ?? Math.max(0, t.stock - (t.totalReserved || 0));
+        if (avail <= 0) return false;
+      }
+
       return true;
     });
-  }, [tires, searchTerm, selectedBrand, selectedRim, selectedType, isSupplier, supplierBrand]);
+  }, [tires, searchTerm, selectedBrand, selectedRim, selectedType, apartadoFilter, isSupplier, supplierBrand]);
 
   // Handle Excel paste import
   const handleProcessExcelPaste = () => {
@@ -527,8 +537,24 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
           <option value="Rines">Rines</option>
         </select>
 
-        <div className="ml-auto text-[11px] font-mono text-slate-400">
-          Mostrando: <strong className="text-white">{filteredTires.length}</strong> productos
+        {/* Apartado & Disponibilidad filter */}
+        <select
+          value={apartadoFilter}
+          onChange={(e) => setApartadoFilter(e.target.value as any)}
+          className="bg-[#070D14] border border-amber-500/40 rounded-lg px-2.5 py-1 text-xs text-amber-300 outline-none focus:border-amber-400 font-bold"
+        >
+          <option value="all">Filtro Existencia: Todos</option>
+          <option value="available">🟢 Solo Disponibles para Venta / Cotizar</option>
+          <option value="reserved">🟡 Con Apartados Activos (Apartadas &gt; 0)</option>
+        </select>
+
+        <div className="ml-auto flex items-center gap-3 text-[11px] font-mono text-slate-400">
+          <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400">
+            🔒 Regla de Negocio: Lo apartado no se puede cotizar/vender
+          </span>
+          <span>
+            Mostrando: <strong className="text-white">{filteredTires.length}</strong> productos
+          </span>
         </div>
       </div>
 
@@ -551,13 +577,15 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
                       <th className="p-3.5 text-right text-cyan-400">MSI</th>
                     </>
                   )}
-                  <th className="p-3.5 text-center bg-[#070D14]/60 text-slate-200">HELIOS</th>
-                  <th className="p-3.5 text-center bg-[#070D14]/60 text-slate-200">SAN ANDRÉS</th>
-                  <th className="p-3.5 text-center bg-[#070D14]/60 text-slate-200">INDUSTRIAL</th>
-                  <th className="p-3.5 text-center bg-[#070D14]/60 text-slate-200">SUR PONIENTE</th>
+                  <th className="p-3.5 text-center bg-[#070D14]/60 text-slate-200" title="Existencia en Sucursal Helios (Disp / Apartadas)">HELIOS</th>
+                  <th className="p-3.5 text-center bg-[#070D14]/60 text-slate-200" title="Existencia en Sucursal San Andrés (Disp / Apartadas)">SAN ANDRÉS</th>
+                  <th className="p-3.5 text-center bg-[#070D14]/60 text-slate-200" title="Existencia en Sucursal Industrial (Disp / Apartadas)">INDUSTRIAL</th>
+                  <th className="p-3.5 text-center bg-[#070D14]/60 text-slate-200" title="Existencia en Sucursal Sur Poniente (Disp / Apartadas)">SUR PONIENTE</th>
                   <th className="p-3.5 text-center bg-black/40 text-amber-400">BODEGA 1</th>
                   <th className="p-3.5 text-center bg-black/40 text-amber-400">BODEGA 2</th>
-                  <th className="p-3.5 text-center text-white font-bold">TOTAL</th>
+                  <th className="p-3.5 text-center text-slate-200 font-bold bg-[#070D14]/80 border-l border-[#1C2B3C]" title="Total de piezas físicas existentes en piso">FÍSICO</th>
+                  <th className="p-3.5 text-center text-amber-400 font-black bg-amber-500/10" title="Piezas reservadas con anticipo en apartados vigentes">APARTADAS</th>
+                  <th className="p-3.5 text-center text-emerald-400 font-black bg-emerald-500/10 border-r border-[#1C2B3C]" title="Piezas 100% libres para cotizar y vender">DISPONIBLE</th>
                   <th className="p-3.5 text-center">LOCAL</th>
                   <th className="p-3.5 text-center text-red-400">MÍN</th>
                   <th className="p-3.5 text-center text-green-400">MÁX</th>
@@ -567,25 +595,46 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
               <tbody className="divide-y divide-[#1C2B3C] text-slate-300">
                 {filteredTires.length === 0 ? (
                   <tr>
-                    <td colSpan={20} className="p-10 text-center text-slate-500 font-mono">
+                    <td colSpan={22} className="p-10 text-center text-slate-500 font-mono">
                       No se encontraron productos con los criterios de búsqueda actuales.
                     </td>
                   </tr>
                 ) : (
                   filteredTires.map((t) => {
                     const stockHelios = t.branchStocks?.['Helios'] ?? 0;
+                    const resHelios = t.reservedStocks?.['Helios'] ?? 0;
+                    const dispHelios = Math.max(0, stockHelios - resHelios);
+
                     const stockSanAndres = t.branchStocks?.['San Andrés'] ?? 0;
+                    const resSanAndres = t.reservedStocks?.['San Andrés'] ?? 0;
+                    const dispSanAndres = Math.max(0, stockSanAndres - resSanAndres);
+
                     const stockIndustrial = t.branchStocks?.['Industrial'] ?? 0;
+                    const resIndustrial = t.reservedStocks?.['Industrial'] ?? 0;
+                    const dispIndustrial = Math.max(0, stockIndustrial - resIndustrial);
+
                     const stockSurPoniente = t.branchStocks?.['Sur Poniente'] ?? 0;
+                    const resSurPoniente = t.reservedStocks?.['Sur Poniente'] ?? 0;
+                    const dispSurPoniente = Math.max(0, stockSurPoniente - resSurPoniente);
+
                     const stockB1 = t.warehouseStocks?.['Bodega 1'] ?? 0;
+                    const resB1 = t.warehouseReservedStocks?.['Bodega 1'] ?? 0;
+                    const dispB1 = Math.max(0, stockB1 - resB1);
+
                     const stockB2 = t.warehouseStocks?.['Bodega 2'] ?? 0;
-                    const isLowStock = t.stock <= (t.min || 4);
+                    const resB2 = t.warehouseReservedStocks?.['Bodega 2'] ?? 0;
+                    const dispB2 = Math.max(0, stockB2 - resB2);
+
+                    const totalReserved = t.totalReserved ?? (resHelios + resSanAndres + resIndustrial + resSurPoniente + resB1 + resB2);
+                    const availableTotal = t.availableStock ?? Math.max(0, t.stock - totalReserved);
+                    const canSellOrQuote = availableTotal > 0;
+                    const isLowStock = availableTotal <= (t.min || 4);
 
                     return (
                       <tr 
                         key={t.id} 
                         className={`hover:bg-white/[0.03] transition-colors ${
-                          isLowStock ? 'bg-red-500/[0.04]' : ''
+                          availableTotal === 0 ? 'bg-red-500/[0.06]' : totalReserved > 0 ? 'bg-amber-500/[0.03]' : ''
                         }`}
                       >
                         <td className="p-3.5 pl-5 font-bold font-mono text-slate-400">
@@ -626,27 +675,82 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
                             </td>
                           </>
                         )}
-                        <td className={`p-3.5 text-center font-mono font-bold ${stockHelios === 0 ? 'text-red-400' : 'text-slate-200'}`}>
-                          {stockHelios}
+                        {/* HELIOS */}
+                        <td className="p-3.5 text-center font-mono text-xs">
+                          <span className={`font-bold ${dispHelios === 0 ? 'text-slate-500' : 'text-slate-200'}`}>
+                            {dispHelios}
+                          </span>
+                          {resHelios > 0 && (
+                            <span className="ml-1 px-1 py-0.2 rounded bg-amber-500/20 text-amber-400 text-[9px] font-bold" title={`${stockHelios} físico, ${resHelios} apartadas`}>
+                              {resHelios}ap
+                            </span>
+                          )}
                         </td>
-                        <td className={`p-3.5 text-center font-mono font-bold ${stockSanAndres === 0 ? 'text-red-400' : 'text-slate-200'}`}>
-                          {stockSanAndres}
+                        {/* SAN ANDRÉS */}
+                        <td className="p-3.5 text-center font-mono text-xs">
+                          <span className={`font-bold ${dispSanAndres === 0 ? 'text-slate-500' : 'text-slate-200'}`}>
+                            {dispSanAndres}
+                          </span>
+                          {resSanAndres > 0 && (
+                            <span className="ml-1 px-1 py-0.2 rounded bg-amber-500/20 text-amber-400 text-[9px] font-bold" title={`${stockSanAndres} físico, ${resSanAndres} apartadas`}>
+                              {resSanAndres}ap
+                            </span>
+                          )}
                         </td>
-                        <td className={`p-3.5 text-center font-mono font-bold ${stockIndustrial === 0 ? 'text-red-400' : 'text-slate-200'}`}>
-                          {stockIndustrial}
+                        {/* INDUSTRIAL */}
+                        <td className="p-3.5 text-center font-mono text-xs">
+                          <span className={`font-bold ${dispIndustrial === 0 ? 'text-slate-500' : 'text-slate-200'}`}>
+                            {dispIndustrial}
+                          </span>
+                          {resIndustrial > 0 && (
+                            <span className="ml-1 px-1 py-0.2 rounded bg-amber-500/20 text-amber-400 text-[9px] font-bold" title={`${stockIndustrial} físico, ${resIndustrial} apartadas`}>
+                              {resIndustrial}ap
+                            </span>
+                          )}
                         </td>
-                        <td className={`p-3.5 text-center font-mono font-bold ${stockSurPoniente === 0 ? 'text-red-400' : 'text-slate-200'}`}>
-                          {stockSurPoniente}
+                        {/* SUR PONIENTE */}
+                        <td className="p-3.5 text-center font-mono text-xs">
+                          <span className={`font-bold ${dispSurPoniente === 0 ? 'text-slate-500' : 'text-slate-200'}`}>
+                            {dispSurPoniente}
+                          </span>
+                          {resSurPoniente > 0 && (
+                            <span className="ml-1 px-1 py-0.2 rounded bg-amber-500/20 text-amber-400 text-[9px] font-bold" title={`${stockSurPoniente} físico, ${resSurPoniente} apartadas`}>
+                              {resSurPoniente}ap
+                            </span>
+                          )}
                         </td>
-                        <td className="p-3.5 text-center font-mono text-amber-300 bg-black/20">
-                          {stockB1}
+                        {/* BODEGA 1 */}
+                        <td className="p-3.5 text-center font-mono text-amber-300 bg-black/20 text-xs">
+                          <span>{dispB1}</span>
+                          {resB1 > 0 && <span className="text-[9px] text-amber-500 ml-0.5">({resB1}ap)</span>}
                         </td>
-                        <td className="p-3.5 text-center font-mono text-amber-300 bg-black/20">
-                          {stockB2}
+                        {/* BODEGA 2 */}
+                        <td className="p-3.5 text-center font-mono text-amber-300 bg-black/20 text-xs">
+                          <span>{dispB2}</span>
+                          {resB2 > 0 && <span className="text-[9px] text-amber-500 ml-0.5">({resB2}ap)</span>}
                         </td>
-                        <td className="p-3.5 text-center font-mono font-black text-white">
-                          <span className={`px-2 py-0.5 rounded-full ${isLowStock ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-slate-800'}`}>
-                            {t.stock}
+                        {/* 1. TOTAL FÍSICO */}
+                        <td className="p-3.5 text-center font-mono font-bold text-slate-200 bg-[#070D14]/80 border-l border-[#1C2B3C]">
+                          {t.stock}
+                        </td>
+                        {/* 2. APARTADAS */}
+                        <td className="p-3.5 text-center font-mono bg-amber-500/5">
+                          {totalReserved > 0 ? (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-black text-xs inline-flex items-center gap-1 shadow-sm">
+                              🔒 {totalReserved}
+                            </span>
+                          ) : (
+                            <span className="text-slate-600 font-bold">0</span>
+                          )}
+                        </td>
+                        {/* 3. DISPONIBLES (Lo único cotizable y vendible) */}
+                        <td className="p-3.5 text-center font-mono bg-emerald-500/5 border-r border-[#1C2B3C]">
+                          <span className={`px-2.5 py-1 rounded-full font-black text-xs inline-block shadow-sm ${
+                            availableTotal > 0 
+                              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' 
+                              : 'bg-red-500/20 text-red-400 border border-red-500/40'
+                          }`}>
+                            {availableTotal}
                           </span>
                         </td>
                         <td className="p-3.5 text-center font-mono text-[11px] text-slate-400">
@@ -660,9 +764,14 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
                         </td>
                         <td className="p-3.5 text-center pr-5">
                           <button
-                            onClick={() => onAddToCart(t)}
-                            className="p-1.5 rounded-lg bg-[#0091DA]/20 hover:bg-[#0091DA] text-[#0091DA] hover:text-white transition-all cursor-pointer"
-                            title="Cotizar / Vender esta llanta"
+                            disabled={!canSellOrQuote}
+                            onClick={() => canSellOrQuote && onAddToCart(t)}
+                            className={`p-1.5 rounded-lg transition-all ${
+                              canSellOrQuote 
+                                ? 'bg-[#0091DA]/20 hover:bg-[#0091DA] text-[#0091DA] hover:text-white cursor-pointer shadow-md' 
+                                : 'bg-slate-800 text-slate-600 cursor-not-allowed opacity-40'
+                            }`}
+                            title={canSellOrQuote ? `Cotizar / Vender esta llanta (${availableTotal} disponibles)` : 'BLOQUEADO: No hay piezas disponibles (Todas apartadas o agotadas)'}
                           >
                             <ShoppingCart size={14} />
                           </button>
@@ -676,40 +785,67 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
           </div>
         </div>
       ) : (
-        /* CARDS VIEW */
+        /* CARDS VIEW WITH 3 INVENTORY NUMBERS */
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredTires.map(t => (
-            <div 
-              key={t.id}
-              className="bg-[#0E1724] border border-[#1C2B3C] rounded-2xl p-4 flex flex-col justify-between hover:border-[#0091DA]/60 transition-all shadow-lg"
-            >
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] font-mono text-[#0091DA] font-bold">Código: {t.code || t.id.slice(-4)}</span>
-                  <span className="text-[10px] font-mono bg-slate-800 px-2 py-0.5 rounded text-slate-300">Rin {t.rim}"</span>
-                </div>
-                <h4 className="text-base font-black text-white">{t.size}</h4>
-                <p className="text-xs font-bold uppercase text-slate-300">{t.brand} • {t.model}</p>
-                <div className="mt-3 p-2.5 bg-[#070D14] rounded-xl text-xs space-y-1 font-mono">
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">Precio Mostrador:</span>
-                    <strong className="text-[#0091DA]">${(t.price2 || t.price).toLocaleString()}</strong>
-                  </div>
-                  <div className="flex justify-between text-[11px]">
-                    <span className="text-slate-500">Total Existencias:</span>
-                    <strong className="text-white">{t.stock} piezas</strong>
-                  </div>
-                </div>
-              </div>
+          {filteredTires.map(t => {
+            const reserved = t.totalReserved || 0;
+            const available = t.availableStock ?? Math.max(0, t.stock - reserved);
+            const canSell = available > 0;
 
-              <button
-                onClick={() => onAddToCart(t)}
-                className="mt-4 w-full py-2 bg-[#0091DA] hover:bg-[#0091DA]/90 text-white rounded-xl text-xs font-bold uppercase flex items-center justify-center gap-2 cursor-pointer shadow-md"
+            return (
+              <div 
+                key={t.id}
+                className={`bg-[#0E1724] border rounded-2xl p-4 flex flex-col justify-between transition-all shadow-lg ${
+                  !canSell ? 'border-red-500/30' : reserved > 0 ? 'border-amber-500/30 hover:border-amber-500' : 'border-[#1C2B3C] hover:border-[#0091DA]/60'
+                }`}
               >
-                <ShoppingCart size={14} /> Agregar al Pedido
-              </button>
-            </div>
-          ))}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[10px] font-mono text-[#0091DA] font-bold">Código: {t.code || t.id.slice(-4)}</span>
+                    <span className="text-[10px] font-mono bg-slate-800 px-2 py-0.5 rounded text-slate-300">Rin {t.rim}"</span>
+                  </div>
+                  <h4 className="text-base font-black text-white">{t.size}</h4>
+                  <p className="text-xs font-bold uppercase text-slate-300">{t.brand} • {t.model}</p>
+                  
+                  <div className="mt-3 p-2.5 bg-[#070D14] rounded-xl text-xs space-y-1 font-mono">
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Precio Mostrador:</span>
+                      <strong className="text-[#0091DA]">${(t.price2 || t.price).toLocaleString()}</strong>
+                    </div>
+                  </div>
+
+                  {/* 3 INVENTORY NUMBERS BADGES */}
+                  <div className="mt-3 grid grid-cols-3 gap-1.5 text-center font-mono">
+                    <div className="bg-[#0A111C] border border-[#1C2B3C] rounded-xl p-2">
+                      <span className="text-[8px] uppercase tracking-wider text-slate-400 block font-bold">Total Físico</span>
+                      <strong className="text-xs text-white">{t.stock}</strong>
+                    </div>
+                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-2">
+                      <span className="text-[8px] uppercase tracking-wider text-amber-400 block font-bold">Apartadas</span>
+                      <strong className="text-xs text-amber-300">{reserved}</strong>
+                    </div>
+                    <div className={`rounded-xl p-2 border ${canSell ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-red-500/10 border-red-500/30'}`}>
+                      <span className={`text-[8px] uppercase tracking-wider block font-bold ${canSell ? 'text-emerald-400' : 'text-red-400'}`}>Disponible</span>
+                      <strong className={`text-xs ${canSell ? 'text-emerald-400' : 'text-red-400'}`}>{available}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  disabled={!canSell}
+                  onClick={() => canSell && onAddToCart(t)}
+                  className={`mt-4 w-full py-2 rounded-xl text-xs font-bold uppercase flex items-center justify-center gap-2 transition-all ${
+                    canSell 
+                      ? 'bg-[#0091DA] hover:bg-[#0091DA]/90 text-white cursor-pointer shadow-md' 
+                      : 'bg-slate-800 text-slate-600 cursor-not-allowed opacity-50'
+                  }`}
+                >
+                  <ShoppingCart size={14} /> 
+                  {canSell ? 'Agregar al Pedido' : 'Sin Existencia Libre'}
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 

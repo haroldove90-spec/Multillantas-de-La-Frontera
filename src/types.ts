@@ -93,9 +93,13 @@ export interface Tire {
   price2?: number; // Precio 2 (Lista / Mostrador)
   priceDistributor?: number; // Precio neto distribuidor
   msiPrice?: number; // Precio o cuota mensual MSI
-  stock: number; // Existencia total
-  branchStocks: Record<Branch, number>;
-  warehouseStocks?: Record<WarehouseName, number>;
+  stock: number; // Existencia total física
+  branchStocks: Record<Branch, number>; // Físico por sucursal
+  warehouseStocks?: Record<WarehouseName, number>; // Físico por bodega
+  reservedStocks?: Record<Branch, number>; // Apartadas por sucursal
+  warehouseReservedStocks?: Record<WarehouseName, number>; // Apartadas por bodega
+  totalReserved?: number; // Total apartadas
+  availableStock?: number; // Total disponibles = stock - totalReserved
   local?: string; // Ubicación anaquel/pasillo ej. 'A-12', 'B-04'
   min?: number; // Stock Mínimo para alertas
   max?: number; // Stock Máximo para compras
@@ -219,10 +223,39 @@ export interface ServiceNote {
   total: number;
   anticipo?: number;
   saldoRestante?: number;
+  fechaLimite?: string; // YYYY-MM-DD para apartados
   exchangeRate: number;
   createdAt: string;
   updatedAt: string;
   vendedor: string;
+}
+
+export type ApartadoStatus = 'VIGENTE' | 'LIQUIDADO' | 'CANCELADO' | 'VENCIDO';
+
+export interface ApartadoRecord {
+  id: string;
+  folio: string; // ej. 'AP-2026-0012' o 'MF-1005'
+  noteId?: string;
+  tireId: string;
+  tireCode?: string;
+  tireDesc: string;
+  branch: Branch | WarehouseName;
+  quantity: number;
+  clienteId: string;
+  clienteNombre: string;
+  clienteTelefono?: string;
+  clientePlaca: string;
+  unitPrice: number;
+  total: number;
+  anticipo: number;
+  saldoRestante: number;
+  fechaLimite: string; // YYYY-MM-DD
+  status: ApartadoStatus;
+  vendedor: string;
+  createdAt: string;
+  liquidatedAt?: string;
+  cancelledAt?: string;
+  notes?: string;
 }
 
 export interface FinanceMovement {

@@ -30,7 +30,23 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { ServiceNote, NoteType, NoteStatus, Cliente, Tire, Branch, NoteItem, AccountReceivable } from '../types';
 import { MOCK_NOTES, TIRES } from '../constants';
-import { getInvoices, saveInvoices, addAuditLog, getClientes, saveClientes, getServiceNotes, saveServiceNotes, getCXC, saveCXC, updateTireStock } from '../utils/persistentStorage';
+import { 
+  getInvoices, 
+  saveInvoices, 
+  addAuditLog, 
+  getClientes, 
+  saveClientes, 
+  getServiceNotes, 
+  saveServiceNotes, 
+  getCXC, 
+  saveCXC, 
+  updateTireStock,
+  getTires,
+  getApartados,
+  createApartado,
+  liquidateApartado,
+  cancelApartado
+} from '../utils/persistentStorage';
 import { AppLogo } from './AppLogo';
 
 const STATUS_CONFIG: Record<NoteStatus, { icon: any, bg: string, text: string, label: string }> = {
@@ -127,9 +143,16 @@ export const GeneradorNotas: React.FC = () => {
   }, []);
 
   // Manual invoicing options inside POS
+  // Manual invoicing options inside POS
   const [facturarVenta, setFacturarVenta] = useState(false);
   const [facturarNombre, setFacturarNombre] = useState('');
   const [facturarRfc, setFacturarRfc] = useState('');
+
+  const getDefaultDueDate = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 15);
+    return d.toISOString().split('T')[0];
+  };
   
   // New Note State
   const [noteForm, setNoteForm] = useState<{
@@ -137,12 +160,14 @@ export const GeneradorNotas: React.FC = () => {
     type: NoteType;
     items: NoteItem[];
     anticipo: number;
+    fechaLimite: string;
     branch: Branch;
   }>({
     clienteId: '',
     type: 'Venta',
     items: [],
     anticipo: 0,
+    fechaLimite: getDefaultDueDate(),
     branch: 'Helios'
   });
 
@@ -181,7 +206,26 @@ export const GeneradorNotas: React.FC = () => {
 
   // Handlers
   const handleAddProduct = (tire: Tire) => {
+    // Check branch availability (Available = Total - Apartadas)
+    const branchStock = tire.branchStocks?.[noteForm.branch] ?? 0;
+    const branchReserved = tire.reservedStocks?.[noteForm.branch] ?? 0;
+    const branchAvailable = Math.max(0, branchStock - branchReserved);
+
     const existing = noteForm.items.find(i => i.itemId === tire.id);
+    const requestedQty = (existing?.quantity || 0) + 1;
+
+    if (requestedQty > branchAvailable) {
+      alert(
+        `⚠️ EXISTENCIA INSUFICIENTE EN SUCURSAL ${noteForm.branch.toUpperCase()}\n\n` +
+        `Producto: ${tire.brand} ${tire.model} (${tire.size})\n` +
+        `• Total Físico en sucursal: ${branchStock} piezas\n` +
+        `• Ya Apartadas con anticipo: ${branchReserved} piezas\n` +
+        `• DISPONIBLES PARA VENTA O APARTADO: ${branchAvailable} piezas\n\n` +
+        `No es posible agregar ${requestedQty} piezas. Una llanta apartada no se puede vender a otro cliente ni sobre-apartar.`
+      );
+      return;
+    }
+
     if (existing) {
       setNoteForm({
         ...noteForm,
@@ -241,6 +285,23 @@ export const GeneradorNotas: React.FC = () => {
   };
 
   const handleUpdateQuantity = (id: string, delta: number) => {
+    const item = noteForm.items.find(i => i.id === id);
+    if (!item) return;
+
+    if (delta > 0 && !item.itemId.startsWith('custom-')) {
+      const currentTires = getTires();
+      const tire = currentTires.find(t => t.id === item.itemId);
+      if (tire) {
+        const branchStock = tire.branchStocks?.[noteForm.branch] ?? 0;
+        const branchReserved = tire.reservedStocks?.[noteForm.branch] ?? 0;
+        const branchAvailable = Math.max(0, branchStock - branchReserved);
+        if (item.quantity + delta > branchAvailable) {
+          alert(`Existencia insuficiente en ${noteForm.branch}. Disponible libre: ${branchAvailable} piezas (Físico: ${branchStock}, Apartadas: ${branchReserved}).`);
+          return;
+        }
+      }
+    }
+
     setNoteForm({
       ...noteForm,
       items: noteForm.items.map(i => {
@@ -255,6 +316,61 @@ export const GeneradorNotas: React.FC = () => {
 
   const handleRemoveItem = (id: string) => {
     setNoteForm({ ...noteForm, items: noteForm.items.filter(i => i.id !== id) });
+  };
+
+  const handleLiquidateNoteApartado = (note: ServiceNote) => {
+    const confirmPrompt = window.confirm(
+      `¿Confirmas liquidar el apartado ${note.folio}?\n` +
+      `Cliente: ${note.clienteNombre}\n` +
+      `Saldo restante: $${(note.saldoRestante || 0).toLocaleString()} MXN\n\n` +
+      `Al liquidar, las llantas se descuentan físicamente del inventario y se entregan al cliente.`
+    );
+    if (!confirmPrompt) return;
+
+    const allAps = getApartados();
+    const matching = allAps.filter(a => a.folio === `AP-${note.folio}` || a.clienteNombre === note.clienteNombre);
+    matching.forEach(a => {
+      if (a.status === 'VIGENTE') {
+        liquidateApartado(a.id);
+      }
+    });
+
+    const updated = notes.map(n => n.id === note.id ? { 
+      ...n, 
+      status: 'Finalizado' as NoteStatus, 
+      saldoRestante: 0,
+      updatedAt: new Date().toISOString() 
+    } : n);
+    setNotes(updated);
+    saveServiceNotes(updated);
+    addAuditLog('Admin', 'Liquidación de Apartado', 'ServiceNote', note.folio, note.branch, `Apartado ${note.folio} liquidado en su totalidad. Llantas entregadas y descontadas del físico.`);
+    alert(`¡Apartado ${note.folio} liquidado con éxito! Llantas entregadas.`);
+  };
+
+  const handleCancelNoteApartado = (note: ServiceNote) => {
+    const confirmPrompt = window.confirm(
+      `¿Confirmas CANCELAR el apartado ${note.folio}?\n` +
+      `Las llantas apartadas se liberarán inmediatamente y volverán a estar DISPONIBLES para venta.`
+    );
+    if (!confirmPrompt) return;
+
+    const allAps = getApartados();
+    const matching = allAps.filter(a => a.folio === `AP-${note.folio}` || a.clienteNombre === note.clienteNombre);
+    matching.forEach(a => {
+      if (a.status === 'VIGENTE') {
+        cancelApartado(a.id);
+      }
+    });
+
+    const updated = notes.map(n => n.id === note.id ? { 
+      ...n, 
+      status: 'Finalizado' as NoteStatus,
+      updatedAt: new Date().toISOString() 
+    } : n);
+    setNotes(updated);
+    saveServiceNotes(updated);
+    addAuditLog('Admin', 'Cancelación de Apartado', 'ServiceNote', note.folio, note.branch, `Apartado ${note.folio} cancelado. Llantas liberadas al stock disponible.`);
+    alert(`Apartado cancelado. Las llantas han sido liberadas a disponibles.`);
   };
 
   const handleCreateNote = () => {
@@ -280,24 +396,55 @@ export const GeneradorNotas: React.FC = () => {
       total: total,
       anticipo: (noteForm.type === 'Apartado' || noteForm.type === 'Credito') ? noteForm.anticipo : undefined,
       saldoRestante: (noteForm.type === 'Apartado' || noteForm.type === 'Credito') ? saldoRestante : undefined,
+      fechaLimite: noteForm.type === 'Apartado' ? (noteForm.fechaLimite || getDefaultDueDate()) : undefined,
       exchangeRate: 20.50,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       vendedor: 'Admin'
     };
 
-    // 1. Sync physical inventory stock (Sugerencia 9.4)
-    newNote.items.forEach(item => {
-      if (item.type === 'Producto' && !item.itemId.startsWith('custom-')) {
-        updateTireStock(
-          item.itemId,
-          newNote.branch,
-          -item.quantity,
-          'Admin',
-          `Venta registrada en Nota de POS ${newNote.folio}`
-        );
+    // 1. Sync physical inventory stock vs apartado reservation
+    if (newNote.type === 'Apartado') {
+      try {
+        newNote.items.forEach(item => {
+          if (item.type === 'Producto' && !item.itemId.startsWith('custom-')) {
+            const propAnticipo = total > 0 ? Math.round((item.total / total) * (noteForm.anticipo || 0)) : 0;
+            createApartado({
+              folio: `AP-${newNote.folio}`,
+              tireId: item.itemId,
+              branch: newNote.branch,
+              quantity: item.quantity,
+              clienteId: selectedCliente?.id || 'CLIENTE-GEN',
+              clienteNombre: selectedCliente?.nombre || 'Cliente General',
+              clienteTelefono: selectedCliente?.telefono,
+              clientePlaca: selectedCliente?.placa_vehiculo || 'SIN-PLACA',
+              unitPrice: item.unitPrice,
+              total: item.total,
+              anticipo: propAnticipo,
+              saldoRestante: item.total - propAnticipo,
+              fechaLimite: noteForm.fechaLimite || getDefaultDueDate(),
+              vendedor: 'Admin',
+              notes: `Apartado amarrado a Nota POS ${newNote.folio}`
+            });
+          }
+        });
+      } catch (err: any) {
+        alert(err.message || 'Error al apartar producto en inventario');
+        return;
       }
-    });
+    } else {
+      newNote.items.forEach(item => {
+        if (item.type === 'Producto' && !item.itemId.startsWith('custom-')) {
+          updateTireStock(
+            item.itemId,
+            newNote.branch,
+            -item.quantity,
+            'Admin',
+            `Venta registrada en Nota de POS ${newNote.folio}`
+          );
+        }
+      });
+    }
 
     // 2. Auto-generate CXC for Credito note (Sección 2)
     if (newNote.type === 'Credito') {
@@ -332,6 +479,7 @@ export const GeneradorNotas: React.FC = () => {
     const updatedNotes = [newNote, ...notes];
     setNotes(updatedNotes);
     saveServiceNotes(updatedNotes);
+    setIsNoteModalOpen(false);
     
     // Process optional manual invoicing (Requerimiento 2)
     if (facturarVenta) {
@@ -498,6 +646,41 @@ export const GeneradorNotas: React.FC = () => {
                                 <span className="text-slate-500">Total:</span>
                                 <span className="font-black text-white">${note.total.toLocaleString()}</span>
                             </div>
+
+                            {note.type === 'Apartado' && (
+                              <div className="p-2.5 bg-[#070D14] rounded-xl border border-amber-500/30 text-[10px] font-mono space-y-1">
+                                <div className="flex justify-between">
+                                  <span className="text-slate-400">Anticipo:</span>
+                                  <strong className="text-amber-400">${(note.anticipo || 0).toLocaleString()}</strong>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-slate-400">Por Liquidar:</span>
+                                  <strong className="text-white">${(note.saldoRestante || 0).toLocaleString()}</strong>
+                                </div>
+                                {note.fechaLimite && (
+                                  <div className="flex items-center gap-1 text-[9px] text-amber-300/80 pt-1 border-t border-white/5">
+                                    <Clock size={10} /> Vence: <strong>{note.fechaLimite}</strong>
+                                  </div>
+                                )}
+                                {status !== 'Finalizado' && (
+                                  <div className="flex items-center gap-1.5 pt-1.5">
+                                    <button
+                                      onClick={(e) => { e.stopPropagation(); handleLiquidateNoteApartado(note); }}
+                                      className="flex-1 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500 text-emerald-400 hover:text-white font-bold text-[8px] uppercase tracking-wider transition-all cursor-pointer text-center"
+                                    >
+                                      ✓ Liquidar
+                                    </button>
+                                    <button
+                                      onClick={(e) => { e.stopPropagation(); handleCancelNoteApartado(note); }}
+                                      className="px-2 py-1 rounded bg-red-500/20 hover:bg-red-500 text-red-400 hover:text-white font-bold text-[8px] uppercase tracking-wider transition-all cursor-pointer text-center"
+                                      title="Cancelar y liberar llantas al inventario disponible"
+                                    >
+                                      ✕ Liberar
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                         </div>
 
                         <div className="mt-5 pt-4 border-t border-brand-border/30 flex items-center justify-between">
@@ -921,10 +1104,17 @@ export const GeneradorNotas: React.FC = () => {
 
                   <div className="pt-6 border-t border-brand-border space-y-4 bg-brand-matte/50 -mx-8 -mb-8 px-8 pb-8 mt-6">
                     {noteForm.type === 'Apartado' && (
-                        <div className="space-y-2 animate-in slide-in-from-bottom duration-500">
-                             <div className="flex justify-between items-center text-[10px] font-black uppercase text-brand-gold tracking-widest">
-                                <span>Anticipo</span>
-                                <span>${noteForm.anticipo.toLocaleString()}</span>
+                        <div className="space-y-3 animate-in slide-in-from-bottom duration-500 bg-brand-dark/80 p-3.5 rounded-2xl border border-brand-gold/30">
+                            <div className="flex justify-between items-center text-[10px] font-black uppercase text-brand-gold tracking-widest">
+                                <span>Anticipo Recibido ($)</span>
+                                <input 
+                                  type="number" 
+                                  min={0}
+                                  max={total}
+                                  value={noteForm.anticipo}
+                                  onChange={(e) => setNoteForm({...noteForm, anticipo: Math.min(total, Math.max(0, Number(e.target.value)))})}
+                                  className="w-28 bg-brand-matte border border-brand-gold/40 rounded-lg px-2.5 py-1 text-right text-xs font-mono font-bold text-brand-gold outline-none focus:border-brand-gold"
+                                />
                             </div>
                             <input 
                                 type="range" 
@@ -933,11 +1123,27 @@ export const GeneradorNotas: React.FC = () => {
                                 step={100}
                                 value={noteForm.anticipo}
                                 onChange={(e) => setNoteForm({...noteForm, anticipo: Number(e.target.value)})}
-                                className="w-full accent-brand-gold h-1 bg-brand-dark rounded-full cursor-pointer"
+                                className="w-full accent-brand-gold h-1.5 bg-brand-dark rounded-full cursor-pointer"
                             />
-                            <div className="flex justify-between items-center text-[10px] font-black uppercase text-slate-500 tracking-widest">
-                                <span>Restante</span>
-                                <span className="text-white">${saldoRestante.toLocaleString()}</span>
+                            <div className="flex justify-between items-center text-[10px] font-black uppercase text-slate-400 tracking-widest">
+                                <span>Saldo por Liquidar</span>
+                                <span className="text-white font-mono font-bold">${saldoRestante.toLocaleString()} MXN</span>
+                            </div>
+
+                            {/* Fecha Límite de Apartado */}
+                            <div className="pt-2 border-t border-brand-border/40 space-y-1">
+                              <label className="text-[9px] font-black uppercase text-amber-400 tracking-wider flex items-center gap-1.5">
+                                <Clock size={12} /> Fecha Límite para Liquidar
+                              </label>
+                              <input 
+                                type="date"
+                                value={noteForm.fechaLimite}
+                                onChange={(e) => setNoteForm({...noteForm, fechaLimite: e.target.value})}
+                                className="w-full bg-brand-matte border border-brand-border rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-amber-400"
+                              />
+                              <p className="text-[8px] text-slate-500 uppercase tracking-tight">
+                                🔒 Las llantas se apartan y descuentan de "Disponibles" hasta esta fecha.
+                              </p>
                             </div>
                         </div>
                     )}

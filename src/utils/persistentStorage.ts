@@ -11,7 +11,8 @@ import {
   ServiceNote,
   StockTransfer,
   SupplierOrder,
-  PhysicalInventoryAudit
+  PhysicalInventoryAudit,
+  ApartadoRecord
 } from '../types';
 import { 
   TIRES, 
@@ -46,14 +47,34 @@ export const getTires = (): Tire[] => {
         'Bodega 1': t.warehouseStocks?.['Bodega 1'] ?? 0,
         'Bodega 2': t.warehouseStocks?.['Bodega 2'] ?? 0,
       };
+      const reservedStocks: Record<Branch, number> = {
+        'Helios': t.reservedStocks?.['Helios'] ?? 0,
+        'San Andrés': t.reservedStocks?.['San Andrés'] ?? 0,
+        'Industrial': t.reservedStocks?.['Industrial'] ?? 0,
+        'Sur Poniente': t.reservedStocks?.['Sur Poniente'] ?? 0,
+      };
+      const warehouseReservedStocks: Record<WarehouseName, number> = {
+        'Bodega 1': t.warehouseReservedStocks?.['Bodega 1'] ?? 0,
+        'Bodega 2': t.warehouseReservedStocks?.['Bodega 2'] ?? 0,
+      };
+
       const totalStock = Object.values(branchStocks).reduce((a, b) => a + b, 0) +
         Object.values(warehouseStocks).reduce((a, b) => a + b, 0);
+
+      const totalReserved = Object.values(reservedStocks).reduce((a, b) => a + b, 0) +
+        Object.values(warehouseReservedStocks).reduce((a, b) => a + b, 0);
+
+      const availableStock = Math.max(0, totalStock - totalReserved);
 
       return {
         ...t,
         branchStocks,
         warehouseStocks,
+        reservedStocks,
+        warehouseReservedStocks,
         stock: totalStock,
+        totalReserved,
+        availableStock,
         min: t.min ?? 2,
         max: t.max ?? 12,
         price1: t.price1 ?? 0,
@@ -120,6 +141,280 @@ export const updateTireStock = (
   saveTires(updated);
   addAuditLog(user, delta < 0 ? 'Salida Stock' : 'Entrada Stock', 'Tire', tireId, branch, reason);
   return true;
+};
+
+// ========================================================
+// APARTADOS VINCULADOS A INVENTARIO (TOTAL / APARTADAS / DISPONIBLES)
+// ========================================================
+const APARTADOS_STORAGE_KEY = 'multillantas_apartados_v2';
+
+export const MOCK_APARTADOS: ApartadoRecord[] = [
+  {
+    id: 'AP-1',
+    folio: 'AP-2026-0001',
+    noteId: 'N1',
+    tireId: '64',
+    tireCode: '64',
+    tireDesc: 'SUNFULL MAX TERRA M/T (185/14C)',
+    branch: 'Helios',
+    quantity: 2,
+    clienteId: '1',
+    clienteNombre: 'Transportes Acuña Express',
+    clienteTelefono: '877-100-2233',
+    clientePlaca: 'CU-8842-A',
+    unitPrice: 1750,
+    total: 3500,
+    anticipo: 1500,
+    saldoRestante: 2000,
+    fechaLimite: '2026-12-10',
+    status: 'VIGENTE',
+    vendedor: 'Harold Anguiano',
+    createdAt: '2026-11-25T10:00:00Z',
+    notes: 'Apartado vigente por 15 días con anticipo del 42%'
+  }
+];
+
+export const getApartados = (): ApartadoRecord[] => {
+  if (typeof window === 'undefined') return MOCK_APARTADOS;
+  const stored = localStorage.getItem(APARTADOS_STORAGE_KEY);
+  if (!stored) {
+    localStorage.setItem(APARTADOS_STORAGE_KEY, JSON.stringify(MOCK_APARTADOS));
+    return MOCK_APARTADOS;
+  }
+  try {
+    return JSON.parse(stored);
+  } catch (e) {
+    return MOCK_APARTADOS;
+  }
+};
+
+export const saveApartados = (apartados: ApartadoRecord[]) => {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(APARTADOS_STORAGE_KEY, JSON.stringify(apartados));
+    window.dispatchEvent(new Event('multillantas_state_update'));
+  }
+};
+
+export const createApartado = (data: {
+  folio?: string;
+  tireId: string;
+  branch: Branch;
+  quantity: number;
+  clienteId: string;
+  clienteNombre: string;
+  clienteTelefono?: string;
+  clientePlaca: string;
+  unitPrice: number;
+  total: number;
+  anticipo: number;
+  saldoRestante: number;
+  fechaLimite: string;
+  vendedor: string;
+  notes?: string;
+  noteId?: string;
+}): { success: boolean; error?: string; record?: ApartadoRecord } => {
+  const tires = getTires();
+  const tire = tires.find(t => t.id === data.tireId);
+  if (!tire) {
+    return { success: false, error: 'Neumático no encontrado en el catálogo de inventario.' };
+  }
+
+  // VALIDACIÓN ESTRICTA: NO SE PUEDE APARTAR MÁS DE LO DISPONIBLE
+  const branchStock = tire.branchStocks[data.branch] || 0;
+  const reservedInBranch = tire.reservedStocks?.[data.branch] || 0;
+  const availableInBranch = Math.max(0, branchStock - reservedInBranch);
+
+  if (data.quantity > availableInBranch) {
+    return {
+      success: false,
+      error: `No es posible apartar ${data.quantity} piezas. En Sucursal ${data.branch} hay ${branchStock} en existencia física, ${reservedInBranch} apartadas y solo ${availableInBranch} disponibles para comprometer.`
+    };
+  }
+
+  // El Total físico NO se resta. Se incrementan las APARTADAS en esa sucursal
+  const updatedTires = tires.map(t => {
+    if (t.id === data.tireId) {
+      const resStocks = { ...(t.reservedStocks || { 'Helios': 0, 'San Andrés': 0, 'Industrial': 0, 'Sur Poniente': 0 }) };
+      resStocks[data.branch] = (resStocks[data.branch] || 0) + data.quantity;
+      const totalReserved = Object.values(resStocks).reduce((a, b) => a + b, 0);
+      return {
+        ...t,
+        reservedStocks: resStocks,
+        totalReserved,
+        availableStock: Math.max(0, t.stock - totalReserved)
+      };
+    }
+    return t;
+  });
+
+  saveTires(updatedTires);
+
+  const existingApartados = getApartados();
+  const folioNum = `AP-${new Date().getFullYear()}-${String(existingApartados.length + 1).padStart(4, '0')}`;
+  
+  const newApartado: ApartadoRecord = {
+    id: 'AP-' + Date.now(),
+    folio: data.folio || folioNum,
+    noteId: data.noteId,
+    tireId: tire.id,
+    tireCode: tire.code || tire.id,
+    tireDesc: `${tire.brand} ${tire.model} (${tire.size})`,
+    branch: data.branch,
+    quantity: data.quantity,
+    clienteId: data.clienteId,
+    clienteNombre: data.clienteNombre,
+    clienteTelefono: data.clienteTelefono,
+    clientePlaca: data.clientePlaca,
+    unitPrice: data.unitPrice,
+    total: data.total,
+    anticipo: data.anticipo,
+    saldoRestante: data.saldoRestante,
+    fechaLimite: data.fechaLimite,
+    status: 'VIGENTE',
+    vendedor: data.vendedor,
+    createdAt: new Date().toISOString(),
+    notes: data.notes || `Apartado registrado con anticipo de $${data.anticipo.toLocaleString()} MXN`
+  };
+
+  const updatedApartados = [newApartado, ...existingApartados];
+  saveApartados(updatedApartados);
+
+  addAuditLog(
+    data.vendedor,
+    'Apartado de Inventario',
+    'Apartado',
+    folioNum,
+    data.branch,
+    `Apartado ${folioNum}: ${data.quantity} pzas de ${tire.brand} ${tire.model} apartadas para ${data.clienteNombre} (Placa: ${data.clientePlaca}). Anticipo: $${data.anticipo}, Saldo: $${data.saldoRestante}, Vence: ${data.fechaLimite}.`
+  );
+
+  return { success: true, record: newApartado };
+};
+
+export const liquidateApartado = (
+  apartadoId: string, 
+  user: string = 'Admin'
+): { success: boolean; error?: string } => {
+  const apartados = getApartados();
+  const target = apartados.find(a => a.id === apartadoId);
+  if (!target) return { success: false, error: 'Apartado no encontrado.' };
+  if (target.status !== 'VIGENTE') return { success: false, error: `El apartado ya está ${target.status}.` };
+
+  const tires = getTires();
+  // Al liquidar: se descuentan del físico y de apartadas (entrega de llantas)
+  const updatedTires = tires.map(t => {
+    if (t.id === target.tireId) {
+      const bStocks = { ...t.branchStocks };
+      const resStocks = { ...(t.reservedStocks || { 'Helios': 0, 'San Andrés': 0, 'Industrial': 0, 'Sur Poniente': 0 }) };
+      const b = target.branch as Branch;
+
+      bStocks[b] = Math.max(0, (bStocks[b] || 0) - target.quantity);
+      resStocks[b] = Math.max(0, (resStocks[b] || 0) - target.quantity);
+
+      const totalStock = Math.max(0, t.stock - target.quantity);
+      const totalReserved = Object.values(resStocks).reduce((acc, curr) => acc + curr, 0);
+
+      return {
+        ...t,
+        stock: totalStock,
+        branchStocks: bStocks,
+        reservedStocks: resStocks,
+        totalReserved,
+        availableStock: Math.max(0, totalStock - totalReserved)
+      };
+    }
+    return t;
+  });
+
+  saveTires(updatedTires);
+
+  const updatedApartados = apartados.map(a => {
+    if (a.id === apartadoId) {
+      return {
+        ...a,
+        status: 'LIQUIDADO' as const,
+        liquidatedAt: new Date().toISOString()
+      };
+    }
+    return a;
+  });
+
+  saveApartados(updatedApartados);
+
+  // If tied to a service note, mark it as Pagado
+  if (target.noteId) {
+    const notes = getNotes();
+    const updatedNotes = notes.map(n => n.id === target.noteId ? { ...n, status: 'Pagado' as const } : n);
+    saveNotes(updatedNotes);
+  }
+
+  addAuditLog(
+    user,
+    'Liquidación de Apartado',
+    'Apartado',
+    target.folio,
+    target.branch === 'Bodega 1' || target.branch === 'Bodega 2' ? 'Helios' : (target.branch as Branch),
+    `Apartado ${target.folio} liquidado. Se entregaron ${target.quantity} pzas a ${target.clienteNombre} y se descontaron del inventario físico.`
+  );
+
+  return { success: true };
+};
+
+export const cancelApartado = (
+  apartadoId: string, 
+  reason: string = 'Cancelación de cliente', 
+  user: string = 'Admin'
+): { success: boolean; error?: string } => {
+  const apartados = getApartados();
+  const target = apartados.find(a => a.id === apartadoId);
+  if (!target) return { success: false, error: 'Apartado no encontrado.' };
+  if (target.status !== 'VIGENTE') return { success: false, error: `El apartado ya está ${target.status}.` };
+
+  const tires = getTires();
+  // Al cancelar/vencer: el físico NO cambia, solo se liberan las APARTADAS (vuelven a disponibles)
+  const updatedTires = tires.map(t => {
+    if (t.id === target.tireId) {
+      const resStocks = { ...(t.reservedStocks || { 'Helios': 0, 'San Andrés': 0, 'Industrial': 0, 'Sur Poniente': 0 }) };
+      const b = target.branch as Branch;
+      resStocks[b] = Math.max(0, (resStocks[b] || 0) - target.quantity);
+      const totalReserved = Object.values(resStocks).reduce((acc, curr) => acc + curr, 0);
+
+      return {
+        ...t,
+        reservedStocks: resStocks,
+        totalReserved,
+        availableStock: Math.max(0, t.stock - totalReserved)
+      };
+    }
+    return t;
+  });
+
+  saveTires(updatedTires);
+
+  const updatedApartados = apartados.map(a => {
+    if (a.id === apartadoId) {
+      return {
+        ...a,
+        status: 'CANCELADO' as const,
+        cancelledAt: new Date().toISOString(),
+        notes: (a.notes || '') + ` [Cancelado: ${reason}]`
+      };
+    }
+    return a;
+  });
+
+  saveApartados(updatedApartados);
+
+  addAuditLog(
+    user,
+    'Cancelación / Liberación de Apartado',
+    'Apartado',
+    target.folio,
+    target.branch === 'Bodega 1' || target.branch === 'Bodega 2' ? 'Helios' : (target.branch as Branch),
+    `Apartado ${target.folio} cancelado (${reason}). Se liberaron ${target.quantity} pzas de ${target.tireDesc} y volvieron a estar disponibles.`
+  );
+
+  return { success: true };
 };
 
 // STOCK TRANSFERS (EN TRÁNSITO -> RECIBIDO)

@@ -21,8 +21,8 @@ import {
   EyeOff
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { AccountReceivable, AccountPayable, Branch, Cliente } from '../types';
-import { getCXC, saveCXC, getCXP, saveCXP, addAuditLog, getClientes } from '../utils/persistentStorage';
+import { AccountReceivable, AccountPayable, Branch, Cliente, ApartadoRecord } from '../types';
+import { getCXC, saveCXC, getCXP, saveCXP, addAuditLog, getClientes, getApartados, liquidateApartado, cancelApartado } from '../utils/persistentStorage';
 
 interface CobranzaPanelProps {
   userRole: string;
@@ -79,9 +79,10 @@ function MsiCalculator() {
 }
 
 export const CobranzaPanel: React.FC<CobranzaPanelProps> = ({ userRole, userBranch }) => {
-  const [activeTab, setActiveTab] = useState<'cxc' | 'cxp' | 'msi'>('cxc');
+  const [activeTab, setActiveTab] = useState<'cxc' | 'cxp' | 'msi' | 'apartados'>('cxc');
   const [cxcList, setCxcList] = useState<AccountReceivable[]>([]);
   const [cxpList, setCxpList] = useState<AccountPayable[]>([]);
+  const [apartadosList, setApartadosList] = useState<ApartadoRecord[]>(() => getApartados());
   const [clientes, setClientes] = useState<Cliente[]>(() => getClientes());
   const [selectedCxc, setSelectedCxc] = useState<AccountReceivable | null>(null);
   const [selectedCxp, setSelectedCxp] = useState<AccountPayable | null>(null);
@@ -290,16 +291,47 @@ export const CobranzaPanel: React.FC<CobranzaPanelProps> = ({ userRole, userBran
     setCxcList(getCXC());
     setCxpList(getCXP());
     setClientes(getClientes());
+    setApartadosList(getApartados());
 
     const handleStateUpdate = () => {
       setCxcList(getCXC());
       setCxpList(getCXP());
       setClientes(getClientes());
+      setApartadosList(getApartados());
     };
 
     window.addEventListener('multillantas_state_update', handleStateUpdate);
     return () => window.removeEventListener('multillantas_state_update', handleStateUpdate);
   }, []);
+
+  const handleLiquidateApartadoRecord = (ap: ApartadoRecord) => {
+    if (ap.status !== 'VIGENTE') return;
+    const confirmPrompt = window.confirm(
+      `¿Confirmas liquidar el apartado ${ap.folio}?\n` +
+      `Cliente: ${ap.clienteNombre}\n` +
+      `Saldo por cobrar: $${ap.saldoRestante.toLocaleString()} MXN\n` +
+      `Cantidad: ${ap.quantity} piezas en ${ap.branch}.\n\n` +
+      `Al liquidar, se registra el cobro y las llantas se descuentan definitivamente del inventario físico.`
+    );
+    if (!confirmPrompt) return;
+    liquidateApartado(ap.id);
+    setApartadosList(getApartados());
+    addAuditLog(userRole, 'Liquidación de Apartado', 'Apartado', ap.folio, ap.branch as Branch, `Apartado ${ap.folio} liquidado con cobro de $${ap.saldoRestante.toLocaleString()} MXN.`);
+    alert(`Apartado ${ap.folio} liquidado con éxito.`);
+  };
+
+  const handleCancelApartadoRecord = (ap: ApartadoRecord) => {
+    if (ap.status !== 'VIGENTE') return;
+    const confirmPrompt = window.confirm(
+      `¿Confirmas CANCELAR el apartado ${ap.folio}?\n` +
+      `Las ${ap.quantity} llantas se liberarán del bloqueo y regresarán a estar DISPONIBLES para venta en ${ap.branch}.`
+    );
+    if (!confirmPrompt) return;
+    cancelApartado(ap.id);
+    setApartadosList(getApartados());
+    addAuditLog(userRole, 'Cancelación de Apartado', 'Apartado', ap.folio, ap.branch as Branch, `Apartado ${ap.folio} cancelado. ${ap.quantity} llantas liberadas.`);
+    alert(`Apartado ${ap.folio} cancelado. Llantas liberadas a disponibles.`);
+  };
 
   // Update selected credit profile on list state updates
   useEffect(() => {
@@ -506,6 +538,12 @@ export const CobranzaPanel: React.FC<CobranzaPanelProps> = ({ userRole, userBran
           >
             <Percent size={16} /> Promociones MSI
           </button>
+          <button 
+            onClick={() => { setActiveTab('apartados'); setSelectedCxc(null); setSelectedCxp(null); }}
+            className={`flex-1 md:flex-none px-6 py-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all ${activeTab === 'apartados' ? 'bg-amber-500 text-black font-black shadow-lg shadow-amber-500/20' : 'text-slate-500 hover:text-white'}`}
+          >
+            <Clock size={16} /> Apartados por Liquidar
+          </button>
         </div>
 
         <div>
@@ -528,7 +566,114 @@ export const CobranzaPanel: React.FC<CobranzaPanelProps> = ({ userRole, userBran
         </div>
       </div>
 
-      {activeTab === 'msi' ? (
+      {activeTab === 'apartados' ? (
+        <div className="bg-[#050505] border border-amber-500/30 rounded-[2.5rem] p-8 shadow-2xl space-y-6 font-sans">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-brand-border/40 pb-4">
+            <div>
+              <h3 className="text-xl font-black italic uppercase text-white tracking-widest flex items-center gap-3">
+                <Clock className="text-amber-400" size={22} />
+                Gestión y Liquidación de Apartados Amarrados a Inventario
+              </h3>
+              <p className="text-slate-400 text-xs font-mono mt-1">
+                Llantas reservadas con anticipo. Las apartadas están bloqueadas y solo se descuentan físicamente al liquidar.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 font-bold font-mono text-xs border border-amber-500/40">
+                {apartadosList.filter(a => a.status === 'VIGENTE').length} Apartados Activos
+              </span>
+            </div>
+          </div>
+
+          {/* Apartados Table */}
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-left text-xs whitespace-nowrap font-mono">
+              <thead className="bg-[#0D1524] text-slate-400 text-[10px] uppercase tracking-wider border-b border-brand-border">
+                <tr>
+                  <th className="py-3 px-4">FOLIO</th>
+                  <th className="py-3 px-4">CLIENTE / VEHÍCULO</th>
+                  <th className="py-3 px-3">SUCURSAL</th>
+                  <th className="py-3 px-3 text-center">CANTIDAD</th>
+                  <th className="py-3 px-3 text-right">TOTAL</th>
+                  <th className="py-3 px-3 text-right text-amber-400">ANTICIPO</th>
+                  <th className="py-3 px-3 text-right text-white font-bold">SALDO POR COBRAR</th>
+                  <th className="py-3 px-3 text-center">FECHA LÍMITE</th>
+                  <th className="py-3 px-3 text-center">ESTADO</th>
+                  <th className="py-3 px-4 text-center">ACCIONES</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-brand-border/40 text-slate-300">
+                {apartadosList.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="p-8 text-center text-slate-500">
+                      No hay apartados registrados en el sistema.
+                    </td>
+                  </tr>
+                ) : (
+                  apartadosList.map(ap => {
+                    const isOverdue = new Date(ap.fechaLimite) < new Date() && ap.status === 'VIGENTE';
+                    return (
+                      <tr key={ap.id} className="hover:bg-white/[0.02] transition-colors">
+                        <td className="py-3 px-4 font-bold text-amber-400">{ap.folio}</td>
+                        <td className="py-3 px-4 font-sans">
+                          <strong className="text-white block">{ap.clienteNombre}</strong>
+                          <span className="text-[10px] text-slate-400 font-mono">{ap.clientePlaca} {ap.clienteTelefono ? `• ${ap.clienteTelefono}` : ''}</span>
+                        </td>
+                        <td className="py-3 px-3 text-cyan-400 font-bold">{ap.branch}</td>
+                        <td className="py-3 px-3 text-center font-bold text-white">
+                          <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                            {ap.quantity} pzas
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right">${ap.total.toLocaleString()}</td>
+                        <td className="py-3 px-3 text-right text-amber-400 font-bold">${ap.anticipo.toLocaleString()}</td>
+                        <td className="py-3 px-3 text-right text-white font-black text-sm">${ap.saldoRestante.toLocaleString()}</td>
+                        <td className="py-3 px-3 text-center">
+                          <span className={isOverdue ? 'text-red-400 font-bold animate-pulse' : 'text-slate-300'}>
+                            {ap.fechaLimite}
+                          </span>
+                          {isOverdue && <span className="block text-[8px] text-red-400 uppercase font-black">Vencido</span>}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
+                            ap.status === 'VIGENTE' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' :
+                            ap.status === 'LIQUIDADO' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' :
+                            'bg-red-500/20 text-red-400 border border-red-500/40'
+                          }`}>
+                            {ap.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          {ap.status === 'VIGENTE' ? (
+                            <div className="flex items-center justify-center gap-2">
+                              <button
+                                onClick={() => handleLiquidateApartadoRecord(ap)}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] uppercase tracking-wider transition-all cursor-pointer shadow-md"
+                                title="Liquidar saldo y entregar producto"
+                              >
+                                Liquidar (${ap.saldoRestante.toLocaleString()})
+                              </button>
+                              <button
+                                onClick={() => handleCancelApartadoRecord(ap)}
+                                className="px-2 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500 text-red-400 hover:text-white font-bold text-[10px] uppercase transition-all cursor-pointer"
+                                title="Cancelar y liberar llantas"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-slate-500 italic">Concluido</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : activeTab === 'msi' ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="bg-brand-matte border border-brand-border rounded-[2.5rem] p-8 shadow-2xl space-y-6">
             <h3 className="text-lg font-black italic uppercase text-white">💰 Promociones Bancarias MSI</h3>

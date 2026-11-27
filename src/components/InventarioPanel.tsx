@@ -346,16 +346,22 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
       return;
     }
 
-    // Check available stock at source
-    let available = 0;
+    // Check available stock at source (Total Físico menos Apartadas)
+    let totalInLoc = 0;
+    let reservedInLoc = 0;
     if (transferSource === 'Bodega 1' || transferSource === 'Bodega 2') {
-      available = tire.warehouseStocks?.[transferSource] || 0;
+      totalInLoc = tire.warehouseStocks?.[transferSource] || 0;
+      reservedInLoc = tire.warehouseReservedStocks?.[transferSource] || 0;
     } else {
-      available = tire.branchStocks[transferSource as Branch] || 0;
+      totalInLoc = tire.branchStocks[transferSource as Branch] || 0;
+      reservedInLoc = tire.reservedStocks?.[transferSource as Branch] || 0;
     }
+    const available = Math.max(0, totalInLoc - reservedInLoc);
 
     if (available < transferQty) {
-      setTransferError(`Stock insuficiente en ${transferSource}. Disponible: ${available}, Solicitado: ${transferQty}.`);
+      setTransferError(
+        `Stock libre insuficiente en ${transferSource}. Físico: ${totalInLoc}, Apartadas: ${reservedInLoc}, Disponibles para traspaso: ${available}. Solicitado: ${transferQty}. Las piezas con apartado están protegidas para entrega a clientes.`
+      );
       return;
     }
 
@@ -1084,7 +1090,9 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
                       <th className="py-3 px-2 text-center text-emerald-400">SUR PONIENTE</th>
                       <th className="py-3 px-2 text-center text-purple-400">BODEGA 1</th>
                       <th className="py-3 px-2 text-center text-pink-400">BODEGA 2</th>
-                      <th className="py-3 px-2 text-center font-bold text-white">TOTAL</th>
+                      <th className="py-3 px-2 text-center font-bold text-white bg-black/40">FÍSICO</th>
+                      <th className="py-3 px-2 text-center font-bold text-amber-400 bg-amber-500/10">APARTADAS</th>
+                      <th className="py-3 px-2 text-center font-black text-emerald-400 bg-emerald-500/10">DISPONIBLE</th>
                       <th className="py-3 px-2 text-center">ALERTA</th>
                       {isAdmin && <th className="py-3 px-3 text-center">ACCIONES</th>}
                     </tr>
@@ -1215,8 +1223,30 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
                             )}
                           </td>
 
-                          {/* Total Unificado */}
-                          <td className="py-2.5 px-2 text-center font-black text-white text-xs">{totalCurrent}</td>
+                          {/* 1. Físico */}
+                          <td className="py-2.5 px-2 text-center font-bold text-slate-200 text-xs bg-black/40">{totalCurrent}</td>
+
+                          {/* 2. Apartadas */}
+                          <td className="py-2.5 px-2 text-center font-bold text-xs bg-amber-500/5">
+                            {(t.totalReserved || 0) > 0 ? (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-black">
+                                🔒 {t.totalReserved}
+                              </span>
+                            ) : (
+                              <span className="text-slate-600 text-[10px]">0</span>
+                            )}
+                          </td>
+
+                          {/* 3. Disponible */}
+                          <td className="py-2.5 px-2 text-center font-black text-xs bg-emerald-500/5">
+                            <span className={`px-1.5 py-0.5 rounded font-black text-[10px] ${
+                              Math.max(0, totalCurrent - (t.totalReserved || 0)) > 0
+                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                : 'bg-red-500/20 text-red-400 border border-red-500/30'
+                            }`}>
+                              {Math.max(0, totalCurrent - (t.totalReserved || 0))}
+                            </span>
+                          </td>
 
                           {/* Alerta de Stock Mínimo Individual */}
                           <td className="py-2.5 px-2 text-center">
