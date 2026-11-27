@@ -167,10 +167,15 @@ export const NotaDeServicio: React.FC<NotaDeServicioProps> = ({ vehicle, onClose
               <div className="space-y-1 text-center sm:text-left">
                 <h1 className="text-lg sm:text-xl font-black uppercase tracking-tighter text-slate-900 print:text-black">Multillantas de la Frontera</h1>
                 <p className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase flex items-center justify-center sm:justify-start gap-2 print:text-black">
-                  <MapPin size={10} className="text-brand-red print:text-black" /> Sucursal {branch} • {branch === 'Frontera' ? 'Av. Tecnológico 120' : 'Eje Central 450'}
+                  <MapPin size={10} className="text-brand-red print:text-black" /> Sucursal {branch} • {
+                    branch === 'Helios' ? 'Blvd. Adolfo López Mateos 1420' :
+                    branch === 'San Andrés' ? 'Calzada San Andrés 805' :
+                    branch === 'Industrial' ? 'Parque Industrial Amistad 310' :
+                    'Periférico Sur Poniente 210'
+                  }
                 </p>
                 <p className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase flex items-center justify-center sm:justify-start gap-2 print:text-black">
-                  <Phone size={10} className="text-brand-red print:text-black" /> 800-TYRE-PRO • www.multillantas.mx
+                  <Phone size={10} className="text-brand-red print:text-black" /> (877) 772-5500 • Ciudad Acuña, Coahuila
                 </p>
               </div>
             </div>

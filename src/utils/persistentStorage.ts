@@ -1,50 +1,255 @@
-import { Tire, AuditLog, Branch, AccountReceivable, AccountPayable, Cliente, SystemUser, WarehouseName, MercadoPagoConfig, ServiceNote } from '../types';
-import { TIRES, MOCK_AUDIT, MOCK_CXC, MOCK_CXP, MOCK_CLIENTES, MOCK_NOTES } from '../constants';
+import { 
+  Tire, 
+  AuditLog, 
+  Branch, 
+  AccountReceivable, 
+  AccountPayable, 
+  Cliente, 
+  SystemUser, 
+  WarehouseName, 
+  MercadoPagoConfig, 
+  ServiceNote,
+  StockTransfer,
+  SupplierOrder,
+  PhysicalInventoryAudit
+} from '../types';
+import { 
+  TIRES, 
+  MOCK_AUDIT, 
+  MOCK_CXC, 
+  MOCK_CXP, 
+  MOCK_CLIENTES, 
+  MOCK_NOTES, 
+  MOCK_TRANSFERS, 
+  MOCK_SUPPLIER_ORDERS 
+} from '../constants';
 
-const TIRES_STORAGE_KEY = 'multillantas_tires_v2';
-const AUDIT_STORAGE_KEY = 'multillantas_audit_v1';
-const COUNTS_STORAGE_KEY = 'multillantas_counts_v1';
+const TIRES_STORAGE_KEY = 'multillantas_tires_v4';
+const AUDIT_STORAGE_KEY = 'multillantas_audit_v2';
+const TRANSFERS_STORAGE_KEY = 'multillantas_transfers_v2';
+const SUPPLIER_ORDERS_STORAGE_KEY = 'multillantas_orders_v2';
+const AUDITS_STORAGE_KEY = 'multillantas_audits_v2';
 
 export const getTires = (): Tire[] => {
   if (typeof window === 'undefined') return TIRES;
   const stored = localStorage.getItem(TIRES_STORAGE_KEY);
   
-  const addDefaultWarehouseStocks = (list: Tire[]): Tire[] => {
-    return list.map((t, idx) => {
-      if (!t.warehouseStocks) {
-        // Base initial values on index to be deterministic yet non-zero
-        t.warehouseStocks = {
-          'Bodega 1': (idx * 3 + 4) % 15,
-          'Bodega 2': (idx * 2 + 1) % 10
-        };
-      }
-      return t;
+  const validateStocks = (list: Tire[]): Tire[] => {
+    return list.map((t) => {
+      const branchStocks: Record<Branch, number> = {
+        'Helios': t.branchStocks?.['Helios'] ?? 0,
+        'San Andrés': t.branchStocks?.['San Andrés'] ?? 0,
+        'Industrial': t.branchStocks?.['Industrial'] ?? 0,
+        'Sur Poniente': t.branchStocks?.['Sur Poniente'] ?? 0,
+      };
+      const warehouseStocks: Record<WarehouseName, number> = {
+        'Bodega 1': t.warehouseStocks?.['Bodega 1'] ?? 0,
+        'Bodega 2': t.warehouseStocks?.['Bodega 2'] ?? 0,
+      };
+      const totalStock = Object.values(branchStocks).reduce((a, b) => a + b, 0) +
+        Object.values(warehouseStocks).reduce((a, b) => a + b, 0);
+
+      return {
+        ...t,
+        branchStocks,
+        warehouseStocks,
+        stock: totalStock,
+        min: t.min ?? 2,
+        max: t.max ?? 12,
+        price1: t.price1 ?? 0,
+        price2: t.price2 ?? t.price,
+        local: t.local ?? 'A-01'
+      };
     });
   };
 
   if (!stored) {
-    const enrichedOriginal = addDefaultWarehouseStocks(TIRES);
-    localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(enrichedOriginal));
-    return enrichedOriginal;
+    const validated = validateStocks(TIRES);
+    localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(validated));
+    return validated;
   }
   try {
     const parsed = JSON.parse(stored);
-    if (parsed.length < 12) {
-      const enrichedOriginal = addDefaultWarehouseStocks(TIRES);
-      localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(enrichedOriginal));
-      return enrichedOriginal;
+    if (!Array.isArray(parsed) || parsed.length < 5) {
+      const validated = validateStocks(TIRES);
+      localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(validated));
+      return validated;
     }
-    const validated = addDefaultWarehouseStocks(parsed);
-    return validated;
+    return validateStocks(parsed);
   } catch (e) {
-    return addDefaultWarehouseStocks(TIRES);
+    return validateStocks(TIRES);
   }
 };
 
 export const saveTires = (tires: Tire[]) => {
   if (typeof window !== 'undefined') {
     localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(tires));
-    // Dispatch custom event to notify other components of state changes
+    window.dispatchEvent(new Event('multillantas_state_update'));
+  }
+};
+
+export const resetCatalogTires = (): Tire[] => {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(TIRES));
+    window.dispatchEvent(new Event('multillantas_state_update'));
+  }
+  return TIRES;
+};
+
+export const updateTireStock = (
+  tireId: string,
+  branch: Branch,
+  delta: number,
+  user: string = 'Sistema',
+  reason: string = 'Movimiento de inventario'
+): boolean => {
+  const tires = getTires();
+  const updated = tires.map(t => {
+    if (t.id === tireId) {
+      const bStocks = { ...t.branchStocks };
+      const current = bStocks[branch] || 0;
+      bStocks[branch] = Math.max(0, current + delta);
+      return {
+        ...t,
+        stock: Math.max(0, t.stock + delta),
+        branchStocks: bStocks
+      };
+    }
+    return t;
+  });
+  saveTires(updated);
+  addAuditLog(user, delta < 0 ? 'Salida Stock' : 'Entrada Stock', 'Tire', tireId, branch, reason);
+  return true;
+};
+
+// STOCK TRANSFERS (EN TRÁNSITO -> RECIBIDO)
+export const getStockTransfers = (): StockTransfer[] => {
+  if (typeof window === 'undefined') return MOCK_TRANSFERS;
+  const stored = localStorage.getItem(TRANSFERS_STORAGE_KEY);
+  if (!stored) {
+    localStorage.setItem(TRANSFERS_STORAGE_KEY, JSON.stringify(MOCK_TRANSFERS));
+    return MOCK_TRANSFERS;
+  }
+  try {
+    return JSON.parse(stored);
+  } catch (e) {
+    return MOCK_TRANSFERS;
+  }
+};
+
+export const saveStockTransfers = (transfers: StockTransfer[]) => {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(TRANSFERS_STORAGE_KEY, JSON.stringify(transfers));
+    window.dispatchEvent(new Event('multillantas_state_update'));
+  }
+};
+
+// SUPPLIER ORDERS (EN CAMINO)
+export const getSupplierOrders = (): SupplierOrder[] => {
+  if (typeof window === 'undefined') return MOCK_SUPPLIER_ORDERS;
+  const stored = localStorage.getItem(SUPPLIER_ORDERS_STORAGE_KEY);
+  if (!stored) {
+    localStorage.setItem(SUPPLIER_ORDERS_STORAGE_KEY, JSON.stringify(MOCK_SUPPLIER_ORDERS));
+    return MOCK_SUPPLIER_ORDERS;
+  }
+  try {
+    return JSON.parse(stored);
+  } catch (e) {
+    return MOCK_SUPPLIER_ORDERS;
+  }
+};
+
+export const saveSupplierOrders = (orders: SupplierOrder[]) => {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(SUPPLIER_ORDERS_STORAGE_KEY, JSON.stringify(orders));
+    window.dispatchEvent(new Event('multillantas_state_update'));
+  }
+};
+
+// PHYSICAL INVENTORY AUDITS (CONGELADO Y MATCH)
+export const getPhysicalAudits = (): PhysicalInventoryAudit[] => {
+  if (typeof window === 'undefined') return [];
+  const stored = localStorage.getItem(AUDITS_STORAGE_KEY);
+  if (!stored) return [];
+  try {
+    return JSON.parse(stored);
+  } catch (e) {
+    return [];
+  }
+};
+
+export const savePhysicalAudits = (audits: PhysicalInventoryAudit[]) => {
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(AUDITS_STORAGE_KEY, JSON.stringify(audits));
+    window.dispatchEvent(new Event('multillantas_state_update'));
+  }
+};
+
+// OPERATIONAL CONTROL PHYSICAL COUNTS
+export interface PhysicalCountRecord {
+  id: string;
+  timestamp: string;
+  date?: string;
+  branch: Branch;
+  user: string;
+  items: Array<{
+    tireId: string;
+    brand: string;
+    size: string;
+    theoretical: number;
+    physical: number;
+    discrepancy: number;
+  }>;
+}
+
+const PHYSICAL_COUNTS_STORAGE_KEY = 'multillantas_physical_counts_v1';
+
+export const getPhysicalCounts = (): PhysicalCountRecord[] => {
+  if (typeof window === 'undefined') return [];
+  const stored = localStorage.getItem(PHYSICAL_COUNTS_STORAGE_KEY);
+  if (!stored) return [];
+  try {
+    return JSON.parse(stored);
+  } catch (e) {
+    return [];
+  }
+};
+
+export const savePhysicalCount = (data: {
+  branch: Branch;
+  user: string;
+  items: Array<{
+    tireId: string;
+    brand: string;
+    size: string;
+    theoretical: number;
+    physical: number;
+    discrepancy: number;
+  }>;
+}): PhysicalCountRecord => {
+  const existing = getPhysicalCounts();
+  const now = new Date().toISOString();
+  const record: PhysicalCountRecord = {
+    id: 'PC-' + Date.now(),
+    timestamp: now,
+    date: now,
+    branch: data.branch,
+    user: data.user,
+    items: data.items,
+  };
+  const updated = [record, ...existing];
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(PHYSICAL_COUNTS_STORAGE_KEY, JSON.stringify(updated));
+    window.dispatchEvent(new Event('multillantas_state_update'));
+  }
+  return record;
+};
+
+export const deletePhysicalCount = (id: string) => {
+  const existing = getPhysicalCounts();
+  const updated = existing.filter(c => c.id !== id);
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(PHYSICAL_COUNTS_STORAGE_KEY, JSON.stringify(updated));
     window.dispatchEvent(new Event('multillantas_state_update'));
   }
 };
@@ -81,7 +286,7 @@ export const addAuditLog = (
   const logs = getAuditLogs();
   const newLog: AuditLog = {
     id: 'L-' + Math.random().toString(36).substring(2, 9).toUpperCase(),
-    userId: userName === 'Administrador' ? 'A1' : userName === 'Vendedor' ? 'V1' : 'T1',
+    userId: userName.includes('Harold') ? 'A1' : userName.includes('Dorian') ? 'A2' : 'V1',
     userName,
     action,
     entity,
@@ -95,97 +300,36 @@ export const addAuditLog = (
   return newLog;
 };
 
-export interface PhysicalCountRecord {
-  id: string;
-  date: string;
-  branch: Branch;
-  user: string;
-  items: {
-    tireId: string;
-    brand: string;
-    model: string;
-    size: string;
-    theoretical: number;
-    physical: number;
-    discrepancy: number;
-  }[];
-}
+// SERVICE NOTES
+const NOTES_STORAGE_KEY = 'multillantas_notes_v2';
 
-export const getPhysicalCounts = (): PhysicalCountRecord[] => {
-  if (typeof window === 'undefined') return [];
-  const stored = localStorage.getItem(COUNTS_STORAGE_KEY);
-  if (!stored) return [];
+export const getNotes = (): ServiceNote[] => {
+  if (typeof window === 'undefined') return MOCK_NOTES;
+  const stored = localStorage.getItem(NOTES_STORAGE_KEY);
+  if (!stored) {
+    localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(MOCK_NOTES));
+    return MOCK_NOTES;
+  }
   try {
     return JSON.parse(stored);
   } catch (e) {
-    return [];
+    return MOCK_NOTES;
   }
 };
 
-export const savePhysicalCount = (record: Omit<PhysicalCountRecord, 'id' | 'date'>) => {
-  const counts = getPhysicalCounts();
-  const newRecord: PhysicalCountRecord = {
-    ...record,
-    id: 'C-' + Math.random().toString(36).substring(2, 9).toUpperCase(),
-    date: new Date().toISOString(),
-  };
-  const updated = [newRecord, ...counts];
+export const saveNotes = (notes: ServiceNote[]) => {
   if (typeof window !== 'undefined') {
-    localStorage.setItem(COUNTS_STORAGE_KEY, JSON.stringify(updated));
-    window.dispatchEvent(new Event('multillantas_state_update'));
-  }
-  return newRecord;
-};
-
-export const deletePhysicalCount = (id: string) => {
-  const counts = getPhysicalCounts();
-  const updated = counts.filter(x => x.id !== id);
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(COUNTS_STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
     window.dispatchEvent(new Event('multillantas_state_update'));
   }
 };
 
-export const updateTireStock = (
-  tireId: string,
-  branch: Branch,
-  quantityChange: number,
-  userName: string,
-  reason: string
-): boolean => {
-  const tires = getTires();
-  const tireIndex = tires.findIndex(t => t.id === tireId);
-  if (tireIndex === -1) return false;
+export const getServiceNotes = getNotes;
+export const saveServiceNotes = saveNotes;
 
-  const tire = tires[tireIndex];
-  const oldStock = tire.branchStocks[branch] || 0;
-  const newStock = Math.max(0, oldStock + quantityChange);
-  
-  tire.branchStocks[branch] = newStock;
-  
-  // Update overall stock (sum of all branch stocks)
-  tire.stock = Object.values(tire.branchStocks).reduce((sum, val) => sum + val, 0);
-  
-  tires[tireIndex] = { ...tire };
-  saveTires(tires);
-  
-  // Log audit
-  const action = quantityChange >= 0 ? 'Entrada Inventario' : 'Salida Inventario';
-  const changeStr = quantityChange >= 0 ? `+${quantityChange}` : `${quantityChange}`;
-  addAuditLog(
-    userName,
-    action,
-    'Tire',
-    tireId,
-    branch,
-    `Ajuste de stock: ${changeStr} un. para ${tire.brand} ${tire.model} en Sucursal ${branch}. Motivo: ${reason}. Anterior: ${oldStock}, Nuevo: ${newStock}`
-  );
-  
-  return true;
-};
-
-const CXC_STORAGE_KEY = 'multillantas_cxc_v1';
-const CXP_STORAGE_KEY = 'multillantas_cxp_v1';
+// CXC & CXP
+const CXC_STORAGE_KEY = 'multillantas_cxc_v2';
+const CXP_STORAGE_KEY = 'multillantas_cxp_v2';
 
 export const getCXC = (): AccountReceivable[] => {
   if (typeof window === 'undefined') return MOCK_CXC;
@@ -229,7 +373,8 @@ export const saveCXP = (cxp: AccountPayable[]) => {
   }
 };
 
-const INVOICES_STORAGE_KEY = 'multillantas_invoices_v1';
+// INVOICES
+const INVOICES_STORAGE_KEY = 'multillantas_invoices_v2';
 
 export interface Invoice {
   id: string;
@@ -245,10 +390,9 @@ export interface Invoice {
 }
 
 const MOCK_INVOICES_INITIAL: Invoice[] = [
-  { id: 'F-1025', uuid: 'E48-842-X-99-4A1', customer: 'Automotriz del Norte S.A.', rfc: 'ANS120512QW1', date: '2024-05-02', total: 12450.00, status: 'Timbrada', type: 'Ingreso', branch: 'Frontera' },
-  { id: 'F-1026', uuid: 'B22-111-Y-00-5B2', customer: 'Transportes Rápidos S.A.', rfc: 'TRA880808ABC', date: '2024-05-01', total: 45600.50, status: 'Timbrada', type: 'Ingreso', branch: 'Centro' },
-  { id: 'F-1027', uuid: 'C33-222-Z-11-6C3', customer: 'Juan Pérez García', rfc: 'PEGJ800101XYZ', date: '2024-04-30', total: 3250.00, status: 'Cancelada', type: 'Ingreso', branch: 'Norte' },
-  { id: 'F-1028', uuid: 'D44-333-A-22-7D4', customer: 'Distribuidora Llantas MX', rfc: 'DLM150101GTO', date: '2024-04-29', total: 8900.00, status: 'Timbrada', type: 'Ingreso', branch: 'Frontera' },
+  { id: 'F-1025', uuid: 'E48-842-X-99-4A1', customer: 'Transportes Acuña Express', rfc: 'TAE120801KL8', date: '2026-11-25', total: 10900.00, status: 'Timbrada', type: 'Ingreso', branch: 'Helios' },
+  { id: 'F-1026', uuid: 'B22-111-Y-00-5B2', customer: 'Automotriz Frontera S.A.', rfc: 'ANS120512QW1', date: '2026-11-24', total: 24600.50, status: 'Timbrada', type: 'Ingreso', branch: 'Industrial' },
+  { id: 'F-1027', uuid: 'C33-222-Z-11-6C3', customer: 'María Elena Garza', rfc: 'GARM900505ABC', date: '2026-11-20', total: 6160.00, status: 'Cancelada', type: 'Ingreso', branch: 'San Andrés' },
 ];
 
 export const getInvoices = (): Invoice[] => {
@@ -272,7 +416,8 @@ export const saveInvoices = (invoices: Invoice[]) => {
   }
 };
 
-const CLIENTES_STORAGE_KEY = 'multillantas_clientes_v1';
+// CLIENTES
+const CLIENTES_STORAGE_KEY = 'multillantas_clientes_v2';
 
 export const getClientes = (): Cliente[] => {
   if (typeof window === 'undefined') return MOCK_CLIENTES;
@@ -295,8 +440,9 @@ export const saveClientes = (clientes: Cliente[]) => {
   }
 };
 
-const USERS_STORAGE_KEY = 'multillantas_users_v1';
-const LOGGED_USER_STORAGE_KEY = 'multillantas_logged_user_v1';
+// USERS & SESSIONS
+const USERS_STORAGE_KEY = 'multillantas_users_v2';
+const LOGGED_USER_STORAGE_KEY = 'multillantas_logged_user_v2';
 
 const INITIAL_USERS: SystemUser[] = [
   {
@@ -305,76 +451,89 @@ const INITIAL_USERS: SystemUser[] = [
     password: 'Chevropar#1970',
     name: 'Harold Anguiano',
     role: 'Administrador',
-    branch: 'Frontera',
+    branch: 'Helios',
     permissions: ['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios'],
     isActive: true,
-    createdAt: '2026-06-09T14:20:00.000Z'
+    createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
     id: 'usr-admin-dorian',
     username: 'dorian_orlando',
     password: 'Dorian#123.',
-    name: 'Dorian Orlando',
+    name: 'Ing. Dorian Flores',
     role: 'Administrador',
-    branch: 'Frontera',
+    branch: 'San Andrés',
     permissions: ['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios'],
     isActive: true,
-    createdAt: '2026-06-09T14:20:00.000Z'
+    createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
-    id: 'usr-admin',
+    id: 'usr-admin-soporte',
     username: 'admin1',
-    password: 'admin123',
-    name: 'Administrador Principal',
+    password: 'Admin#2026Secured!',
+    name: 'Administrador General',
     role: 'Administrador',
-    branch: 'Frontera',
+    branch: 'Industrial',
     permissions: ['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios'],
     isActive: true,
-    createdAt: '2026-06-09T14:20:00.000Z'
+    createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
     id: 'usr-vendedor',
     username: 'vendedor1',
-    password: 'vendedor123',
-    name: 'Vendedor Centro',
+    password: 'Ventas#Helios26',
+    name: 'Vendedor Mostrador Helios',
     role: 'Vendedor',
-    branch: 'Centro',
+    branch: 'Helios',
     permissions: ['dashboard', 'ecommerce', 'taller', 'clientes', 'facturacion', 'control-operativo', 'inventario'],
     isActive: true,
-    createdAt: '2026-06-09T14:20:00.000Z'
+    createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
     id: 'usr-tecnico',
     username: 'tecnico1',
-    password: 'tecnico123',
-    name: 'Técnico Especialista Norte',
+    password: 'Taller#Indus26',
+    name: 'Técnico Bahías Industrial',
     role: 'Técnico',
-    branch: 'Norte',
+    branch: 'Industrial',
     permissions: ['dashboard', 'taller'],
     isActive: true,
-    createdAt: '2026-06-09T14:20:00.000Z'
-  },
-  {
-    id: 'usr-cliente',
-    username: 'cliente1',
-    password: 'cliente123',
-    name: 'Cliente Frecuente Flotilla',
-    role: 'Cliente',
-    branch: 'Centro',
-    permissions: ['taller'],
-    isActive: true,
-    createdAt: '2026-06-09T14:20:00.000Z'
+    createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
     id: 'usr-secretaria',
-    username: 'secretaria1',
-    password: 'factura123',
-    name: 'Secretaría y Facturación Frontera',
+    username: 'facturacion1',
+    password: 'Factura#Sur26',
+    name: 'Secretaría y Caja Sur Poniente',
     role: 'Secretaria Facturista',
-    branch: 'Frontera',
+    branch: 'Sur Poniente',
     permissions: ['dashboard', 'clientes', 'notas', 'credito-msi', 'facturacion', 'inventario', 'analytics'],
     isActive: true,
-    createdAt: '2026-06-09T14:20:00.000Z'
+    createdAt: '2026-11-25T10:00:00.000Z'
+  },
+  {
+    id: 'usr-prov-tornel',
+    username: 'proveedor_tornel',
+    password: 'Tornel#Resurtido26',
+    name: 'Comercializadora Tornel B2B',
+    role: 'Proveedor',
+    supplierBrand: 'TORNEL',
+    branch: 'Helios',
+    permissions: ['ecommerce', 'inventario'],
+    isActive: true,
+    createdAt: '2026-11-25T10:00:00.000Z'
+  },
+  {
+    id: 'usr-prov-goodyear',
+    username: 'proveedor_goodyear',
+    password: 'Goodyear#Resurtido26',
+    name: 'Goodyear México B2B',
+    role: 'Proveedor',
+    supplierBrand: 'GOODYEAR',
+    branch: 'Helios',
+    permissions: ['ecommerce', 'inventario'],
+    isActive: true,
+    createdAt: '2026-11-25T10:00:00.000Z'
   }
 ];
 
@@ -392,7 +551,6 @@ export const getSystemUsers = (): SystemUser[] => {
       return INITIAL_USERS;
     }
 
-    // Guarantee that requested system credentials are added or kept up to date
     let updated = false;
     const merged: SystemUser[] = [...parsed];
 
@@ -403,23 +561,6 @@ export const getSystemUsers = (): SystemUser[] => {
       if (existingIdx === -1) {
         merged.unshift(initUser);
         updated = true;
-      } else {
-        // Keep requested credentials synchronized if password or status was changed
-        if (
-          merged[existingIdx].password !== initUser.password ||
-          merged[existingIdx].role !== initUser.role ||
-          merged[existingIdx].isActive === false
-        ) {
-          merged[existingIdx] = {
-            ...merged[existingIdx],
-            password: initUser.password,
-            role: initUser.role,
-            name: initUser.name,
-            isActive: true,
-            permissions: initUser.permissions
-          };
-          updated = true;
-        }
       }
     }
 
@@ -476,7 +617,6 @@ export const resetSystemUsers = (): SystemUser[] => {
  */
 export const getLoggedUser = (): SystemUser | null => {
   if (typeof window === 'undefined') return null;
-  // Clean up any stale localStorage session
   try {
     localStorage.removeItem(LOGGED_USER_STORAGE_KEY);
   } catch (_) {}
@@ -493,7 +633,6 @@ export const getLoggedUser = (): SystemUser | null => {
 export const saveLoggedUser = (user: SystemUser) => {
   if (typeof window !== 'undefined') {
     sessionStorage.setItem(LOGGED_USER_STORAGE_KEY, JSON.stringify(user));
-    // Remove from localStorage to enforce per-tab session
     localStorage.removeItem(LOGGED_USER_STORAGE_KEY);
     window.dispatchEvent(new Event('multillantas_state_update'));
   }
@@ -507,7 +646,7 @@ export const clearLoggedUser = () => {
   }
 };
 
-const MERCADO_PAGO_STORAGE_KEY = 'multillantas_mercado_pago_v1';
+const MERCADO_PAGO_STORAGE_KEY = 'multillantas_mercado_pago_v2';
 
 const INITIAL_MERCADO_PAGO: MercadoPagoConfig = {
   publicKey: '',
@@ -522,10 +661,7 @@ const INITIAL_MERCADO_PAGO: MercadoPagoConfig = {
 export const getMercadoPagoConfig = (): MercadoPagoConfig => {
   if (typeof window === 'undefined') return INITIAL_MERCADO_PAGO;
   const stored = localStorage.getItem(MERCADO_PAGO_STORAGE_KEY);
-  if (!stored) {
-    localStorage.setItem(MERCADO_PAGO_STORAGE_KEY, JSON.stringify(INITIAL_MERCADO_PAGO));
-    return INITIAL_MERCADO_PAGO;
-  }
+  if (!stored) return INITIAL_MERCADO_PAGO;
   try {
     return JSON.parse(stored);
   } catch (e) {
@@ -539,67 +675,3 @@ export const saveMercadoPagoConfig = (config: MercadoPagoConfig) => {
     window.dispatchEvent(new Event('multillantas_state_update'));
   }
 };
-
-const NOTES_STORAGE_KEY = 'multillantas_notes_v1';
-const CATALOG_TIRES_STORAGE_KEY = 'multillantas_catalog_tires_v1';
-
-export const getServiceNotes = (): ServiceNote[] => {
-  if (typeof window === 'undefined') return MOCK_NOTES;
-  const stored = localStorage.getItem(NOTES_STORAGE_KEY);
-  if (!stored) {
-    localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(MOCK_NOTES));
-    return MOCK_NOTES;
-  }
-  try {
-    return JSON.parse(stored);
-  } catch (e) {
-    return MOCK_NOTES;
-  }
-};
-
-export const saveServiceNotes = (notes: ServiceNote[]) => {
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
-    window.dispatchEvent(new Event('multillantas_state_update'));
-  }
-};
-
-export const getCatalogTires = (): Tire[] => {
-  if (typeof window === 'undefined') return TIRES;
-  const stored = localStorage.getItem(CATALOG_TIRES_STORAGE_KEY);
-  if (!stored) {
-    localStorage.setItem(CATALOG_TIRES_STORAGE_KEY, JSON.stringify(TIRES));
-    return TIRES;
-  }
-  try {
-    return JSON.parse(stored);
-  } catch (e) {
-    return TIRES;
-  }
-};
-
-export const saveCatalogTires = (tires: Tire[]) => {
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(CATALOG_TIRES_STORAGE_KEY, JSON.stringify(tires));
-    window.dispatchEvent(new Event('multillantas_state_update'));
-  }
-};
-
-/**
- * Resets both the stock/catalog tires and general tires back to the initial TIRES dataset.
- * Dispatches multillantas_state_update so components immediately reflect restored inventory.
- */
-export const resetCatalogTires = (): Tire[] => {
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem(CATALOG_TIRES_STORAGE_KEY);
-    localStorage.removeItem(TIRES_STORAGE_KEY);
-    const freshTires = getTires();
-    localStorage.setItem(CATALOG_TIRES_STORAGE_KEY, JSON.stringify(freshTires));
-    window.dispatchEvent(new Event('multillantas_state_update'));
-    return freshTires;
-  }
-  return TIRES;
-};
-
-
-

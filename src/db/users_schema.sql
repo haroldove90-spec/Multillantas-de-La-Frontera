@@ -16,10 +16,10 @@ CREATE TABLE IF NOT EXISTS public.usuarios (
     username VARCHAR(100) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     role VARCHAR(50) NOT NULL CHECK (
-        role IN ('Administrador', 'Vendedor', 'Técnico', 'Cliente', 'Tienda en línea', 'Secretaria Facturista')
+        role IN ('Administrador', 'Vendedor', 'Técnico', 'Cliente', 'Tienda en línea', 'Secretaria Facturista', 'Proveedor')
     ),
     branch VARCHAR(50) NOT NULL CHECK (
-        branch IN ('Centro', 'Norte', 'Frontera')
+        branch IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente')
     ),
     permissions TEXT[] NOT NULL DEFAULT ARRAY[
         'dashboard'
@@ -34,7 +34,7 @@ COMMENT ON TABLE public.usuarios IS 'Directorio de personal y control de acceso 
 COMMENT ON COLUMN public.usuarios.username IS 'Nombre de usuario único para autenticación centralizada.';
 COMMENT ON COLUMN public.usuarios.password_hash IS 'Clave cifrada mediante bcrypt/argon2 o pgcrypto (crypt/bf).';
 COMMENT ON COLUMN public.usuarios.role IS 'Rol operativo: Administrador, Vendedor, Técnico, Cliente, Tienda en línea o Secretaria Facturista.';
-COMMENT ON COLUMN public.usuarios.branch IS 'Sucursal base asignada: Centro, Norte o Frontera.';
+COMMENT ON COLUMN public.usuarios.branch IS 'Sucursal base asignada: Helios, San Andrés, Industrial o Sur Poniente.';
 COMMENT ON COLUMN public.usuarios.permissions IS 'Matriz granular de módulos permitidos (dashboard, taller, inventario, etc.).';
 
 -- 4. ÍNDICES DE ALTO RENDIMIENTO
@@ -115,7 +115,7 @@ INSERT INTO public.usuarios (
     -- Nota de seguridad: En entorno de producción con pgcrypto activo se puede usar: crypt('Chevropar#1970', gen_salt('bf', 10))
     'Chevropar#1970',
     'Administrador',
-    'Frontera',
+    'Helios',
     ARRAY[
         'dashboard',
         'ecommerce',
@@ -141,7 +141,7 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     updated_at = CURRENT_TIMESTAMP;
 
--- B. DORIAN ORLANDO (ADMINISTRADOR GENERAL - SUCURSAL FRONTERA)
+-- B. DORIAN ORLANDO (ADMINISTRADOR GENERAL - SUCURSAL HELIOS)
 -- Usuario: dorian_orlando | Contraseña: Dorian#123.
 INSERT INTO public.usuarios (
     id,
@@ -159,7 +159,7 @@ INSERT INTO public.usuarios (
     -- Nota de seguridad: En entorno de producción con pgcrypto activo se puede usar: crypt('Dorian#123.', gen_salt('bf', 10))
     'Dorian#123.',
     'Administrador',
-    'Frontera',
+    'Helios',
     ARRAY[
         'dashboard',
         'ecommerce',
@@ -201,7 +201,7 @@ INSERT INTO public.usuarios (
     'admin1',
     'admin123',
     'Administrador',
-    'Frontera',
+    'Helios',
     ARRAY[
         'dashboard',
         'ecommerce',
@@ -227,7 +227,7 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     updated_at = CURRENT_TIMESTAMP;
 
--- D. VENDEDOR CENTRO
+-- D. VENDEDOR SAN ANDRÉS
 INSERT INTO public.usuarios (
     id,
     nombre,
@@ -239,11 +239,11 @@ INSERT INTO public.usuarios (
     is_active
 ) VALUES (
     'bb22cc33-44dd-55ee-bfff-223344556677',
-    'Vendedor Centro',
+    'Vendedor San Andrés',
     'vendedor1',
     'vendedor123',
     'Vendedor',
-    'Centro',
+    'San Andrés',
     ARRAY[
         'dashboard',
         'ecommerce',
@@ -264,7 +264,7 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     updated_at = CURRENT_TIMESTAMP;
 
--- E. TÉCNICO ESPECIALISTA BAHÍA NORTE
+-- E. TÉCNICO ESPECIALISTA BAHÍA INDUSTRIAL
 INSERT INTO public.usuarios (
     id,
     nombre,
@@ -276,11 +276,11 @@ INSERT INTO public.usuarios (
     is_active
 ) VALUES (
     'cc33dd44-55ee-66ff-c000-334455667788',
-    'Técnico Especialista Norte',
+    'Técnico Especialista Industrial',
     'tecnico1',
     'tecnico123',
     'Técnico',
-    'Norte',
+    'Industrial',
     ARRAY[
         'dashboard',
         'taller'
@@ -312,7 +312,7 @@ INSERT INTO public.usuarios (
     'cliente1',
     'cliente123',
     'Cliente',
-    'Centro',
+    'Sur Poniente',
     ARRAY[
         'taller'
     ]::TEXT[],
@@ -327,7 +327,7 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     updated_at = CURRENT_TIMESTAMP;
 
--- G. SECRETARÍA Y FACTURACIÓN FRONTERA
+-- G. SECRETARÍA Y FACTURACIÓN HELIOS
 INSERT INTO public.usuarios (
     id,
     nombre,
@@ -339,11 +339,11 @@ INSERT INTO public.usuarios (
     is_active
 ) VALUES (
     'ee55ff66-77aa-88bb-e222-556677889900',
-    'Secretaría y Facturación Frontera',
+    'Secretaría y Facturación Helios',
     'secretaria1',
     'factura123',
     'Secretaria Facturista',
-    'Frontera',
+    'Helios',
     ARRAY[
         'dashboard',
         'clientes',

@@ -1,7 +1,15 @@
+export type Role = 
+  | 'Administrador' 
+  | 'Vendedor' 
+  | 'Técnico' 
+  | 'Cliente' 
+  | 'Tienda en línea' 
+  | 'Secretaria Facturista'
+  | 'Proveedor';
 
-export type Role = 'Administrador' | 'Vendedor' | 'Técnico' | 'Cliente' | 'Tienda en línea' | 'Secretaria Facturista';
-
-export type Branch = 'Centro' | 'Norte' | 'Frontera';
+export type Branch = 'Helios' | 'San Andrés' | 'Industrial' | 'Sur Poniente';
+export type WarehouseName = 'Bodega 1' | 'Bodega 2';
+export type LocationName = Branch | WarehouseName;
 
 export interface SystemUser {
   id: string;
@@ -13,6 +21,7 @@ export interface SystemUser {
   createdAt: string;
   permissions?: string[];
   isActive?: boolean;
+  supplierBrand?: string; // If role === 'Proveedor', limits view to their brand
 }
 
 export interface Sucursal {
@@ -67,22 +76,35 @@ export interface VehicleEntry {
   inspection?: InspectionData;
 }
 
-export type WarehouseName = 'Bodega 1' | 'Bodega 2';
 export type TireCategory = 'Nueva' | 'Seminueva' | 'Rines';
 
 export interface Tire {
   id: string;
-  brand: string;
-  model: string;
+  code?: string; // Código Excel ej. '62', '63', '64'
+  brand: string; // ej. Tornel, Roadwing, Sunfull, Maximo, Antares, Goodyear, Michelin
+  model: string; // ej. Classic Cara Blanca, RW-02, Max Terra M/T
   category?: TireCategory;
   width: number;
   profile: number;
   rim: number;
-  size: string;
-  price: number;
-  stock: number; // General stock for listing, but we might need branch-specific later
+  size: string; // ej. '185/75R14', '185/14C', '11R22.5', '31x10.50R15'
+  price: number; // Precio Mostrador / Lista
+  price1?: number; // Precio 1 (Contado / Distribuidor)
+  price2?: number; // Precio 2 (Lista / Mostrador)
+  priceDistributor?: number; // Precio neto distribuidor
+  msiPrice?: number; // Precio o cuota mensual MSI
+  stock: number; // Existencia total
   branchStocks: Record<Branch, number>;
   warehouseStocks?: Record<WarehouseName, number>;
+  local?: string; // Ubicación anaquel/pasillo ej. 'A-12', 'B-04'
+  min?: number; // Stock Mínimo para alertas
+  max?: number; // Stock Máximo para compras
+  incoming?: number; // Piezas en camino de proveedor
+  incomingDate?: string; // Fecha estimada de llegada
+  isLT?: boolean; // Light Truck / Camioneta
+  plyRating?: string; // Capas: '6PR', '8PR', '10PR', '14PR', '16PR'
+  loadSpeedIndex?: string; // ej. '102/100R', '104/102Q', '146/143M'
+  tireType?: 'Auto' | 'Camioneta LT' | 'Camión' | 'Flotación' | 'Agrícola' | 'Rines';
   discount?: number;
   image: string;
   isActive?: boolean;
@@ -101,18 +123,65 @@ export interface InventoryMovement {
   user: string;
 }
 
-export type TransferStatus = 'En Tránsito' | 'Recibido' | 'Cancelado';
+export type TransferStatus = 'EN TRÁNSITO' | 'RECIBIDO' | 'DISCREPANCIA' | 'CANCELADO';
 
 export interface StockTransfer {
   id: string;
+  folio: string; // ej. 'TR-2026-0042'
   tireId: string;
-  fromBranch: Branch;
-  toBranch: Branch;
+  tireCode?: string;
+  tireDesc: string;
+  fromBranch: Branch | WarehouseName;
+  toBranch: Branch | WarehouseName;
   quantity: number;
   status: TransferStatus;
   sentDate: string;
+  sentUser: string;
   receivedDate?: string;
-  user: string;
+  receivedUser?: string;
+  notes?: string;
+}
+
+export interface SupplierOrder {
+  id: string;
+  folio: string; // ej. 'PED-2026-0105'
+  supplier: string; // Marca o Proveedor
+  items: Array<{
+    tireId: string;
+    code: string;
+    measure: string;
+    brand: string;
+    quantity: number;
+  }>;
+  targetBranch: Branch | WarehouseName;
+  orderDate: string;
+  estimatedArrival: string; // Fecha prometida (+1 día margen cliente)
+  status: 'COTIZADO' | 'PAGADO_EN_CAMINO' | 'RECIBIDO';
+  carrier?: string;
+  registeredBy: string;
+}
+
+export interface PhysicalInventoryAudit {
+  id: string;
+  auditNumber: string;
+  date: string;
+  branch: Branch | WarehouseName;
+  status: 'CONGELADO' | 'EN_CONTEO' | 'FINALIZADO';
+  frozenAt: string;
+  frozenBy: string;
+  items: Array<{
+    tireId: string;
+    code: string;
+    measure: string;
+    brand: string;
+    systemStock: number;
+    countedStock: number;
+    difference: number;
+    notes?: string;
+  }>;
+  totalSystem: number;
+  totalCounted: number;
+  totalDifference: number;
 }
 
 export interface ExchangeRate {
@@ -121,7 +190,6 @@ export interface ExchangeRate {
 }
 
 export type NoteType = 'Venta' | 'Apartado' | 'Pedido' | 'Credito';
-
 export type NoteStatus = 'Pendiente' | 'Pagado' | 'En Taller' | 'Listo para Entrega' | 'Finalizado';
 
 export interface NoteItem {
@@ -233,7 +301,6 @@ export interface MercadoPagoConfig {
   isActive: boolean;
   isSandbox: boolean;
   businessName?: string;
-  allowMsi?: boolean; // Meses sin intereses
+  allowMsi?: boolean;
   minMsiAmount?: number;
 }
-

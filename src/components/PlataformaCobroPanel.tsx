@@ -47,7 +47,7 @@ export const PlataformaCobroPanel: React.FC = () => {
       'Configuración Pago',
       'MercadoPago',
       'MP-GATEWAY',
-      'Frontera',
+      'Helios',
       `Pasarela de Cobros Mercado Pago actualizada. Estado: ${statusText}, Modo: ${modeText}.`
     );
 

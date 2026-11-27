@@ -188,7 +188,7 @@ export const ControlOperativoPanel: React.FC<{ currentUserName: string; currentB
           record.branch,
           item.discrepancy, // adds or subtracts to match physical
           'Auditor Autómata',
-          `Ajuste de Conciliación Física de fecha ${new Date(record.date).toLocaleDateString()}`
+          `Ajuste de Conciliación Física de fecha ${new Date(record.date || record.timestamp).toLocaleDateString()}`
         );
       }
     });
@@ -354,9 +354,10 @@ export const ControlOperativoPanel: React.FC<{ currentUserName: string; currentB
                     className="bg-brand-dark border border-brand-border rounded-xl px-3 py-2 text-xs text-brand-gold font-bold outline-none uppercase"
                   >
                     <option value="Todas">TODAS SUCURSALES</option>
-                    <option value="Centro">CENTRO</option>
-                    <option value="Norte">NORTE</option>
-                    <option value="Frontera">FRONTERA</option>
+                    <option value="Helios">HELIOS</option>
+                    <option value="San Andrés">SAN ANDRÉS</option>
+                    <option value="Industrial">INDUSTRIAL</option>
+                    <option value="Sur Poniente">SUR PONIENTE</option>
                   </select>
                 </div>
               </div>
@@ -436,9 +437,10 @@ export const ControlOperativoPanel: React.FC<{ currentUserName: string; currentB
                       onChange={(e) => setSelectedAdjBranch(e.target.value as Branch)}
                       className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-red"
                     >
-                      <option value="Centro">Centro</option>
-                      <option value="Norte">Norte</option>
-                      <option value="Frontera">Frontera</option>
+                      <option value="Helios">Suc. Helios</option>
+                      <option value="San Andrés">Suc. San Andrés</option>
+                      <option value="Industrial">Suc. Industrial</option>
+                      <option value="Sur Poniente">Suc. Sur Poniente</option>
                     </select>
                   </div>
 
@@ -546,9 +548,10 @@ export const ControlOperativoPanel: React.FC<{ currentUserName: string; currentB
                                onChange={(e) => setConteoBranch(e.target.value as Branch)}
                                className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none"
                              >
-                               <option value="Centro">Centro</option>
-                               <option value="Norte">Norte</option>
-                               <option value="Frontera">Frontera</option>
+                               <option value="Helios">Sucursal Helios</option>
+                               <option value="San Andrés">Sucursal San Andrés</option>
+                               <option value="Industrial">Sucursal Industrial</option>
+                               <option value="Sur Poniente">Sucursal Sur Poniente</option>
                              </select>
                         </div>
                      </div>

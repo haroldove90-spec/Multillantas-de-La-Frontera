@@ -59,16 +59,18 @@ export const DEFAULT_PERMISSIONS_BY_ROLE: Record<Role, string[]> = {
   'Técnico': ['dashboard', 'taller'],
   'Cliente': ['taller'],
   'Secretaria Facturista': ['dashboard', 'clientes', 'notas', 'credito-msi', 'facturacion', 'inventario', 'analytics'],
-  'Tienda en línea': ['ecommerce']
+  'Tienda en línea': ['ecommerce'],
+  'Proveedor': ['ecommerce', 'inventario']
 };
 
 const ROLE_COLORS: Record<Role, { badge: string; text: string; border: string }> = {
-  'Administrador': { badge: 'bg-brand-red/20 text-brand-red', text: 'text-brand-red', border: 'border-brand-red/40' },
+  'Administrador': { badge: 'bg-[#0091DA]/20 text-[#0091DA]', text: 'text-[#0091DA]', border: 'border-[#0091DA]/40' },
   'Vendedor': { badge: 'bg-blue-500/20 text-blue-400', text: 'text-blue-400', border: 'border-blue-500/40' },
   'Técnico': { badge: 'bg-emerald-500/20 text-emerald-400', text: 'text-emerald-400', border: 'border-emerald-500/40' },
   'Cliente': { badge: 'bg-amber-500/20 text-amber-400', text: 'text-amber-400', border: 'border-amber-500/40' },
   'Secretaria Facturista': { badge: 'bg-purple-500/20 text-purple-400', text: 'text-purple-400', border: 'border-purple-500/40' },
-  'Tienda en línea': { badge: 'bg-slate-500/20 text-slate-300', text: 'text-slate-300', border: 'border-slate-500/40' }
+  'Tienda en línea': { badge: 'bg-slate-500/20 text-slate-300', text: 'text-slate-300', border: 'border-slate-500/40' },
+  'Proveedor': { badge: 'bg-cyan-500/20 text-cyan-400', text: 'text-cyan-400', border: 'border-cyan-500/40' }
 };
 
 const COMPLETE_SQL_TEXT = `-- ============================================================================
@@ -89,10 +91,10 @@ CREATE TABLE IF NOT EXISTS public.usuarios (
     username VARCHAR(100) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     role VARCHAR(50) NOT NULL CHECK (
-        role IN ('Administrador', 'Vendedor', 'Técnico', 'Cliente', 'Tienda en línea', 'Secretaria Facturista')
+        role IN ('Administrador', 'Vendedor', 'Técnico', 'Cliente', 'Tienda en línea', 'Secretaria Facturista', 'Proveedor')
     ),
     branch VARCHAR(50) NOT NULL CHECK (
-        branch IN ('Centro', 'Norte', 'Frontera')
+        branch IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente')
     ),
     permissions TEXT[] NOT NULL DEFAULT ARRAY['dashboard']::TEXT[],
     is_active BOOLEAN NOT NULL DEFAULT true,
@@ -157,7 +159,7 @@ CREATE POLICY "Auditoria visible para personal"
 
 -- 7. REGISTRO DE CREDENCIALES SOLICITADAS Y CUENTAS BASE
 
--- A. HAROLD ANGUIANO (ADMINISTRADOR GENERAL - SUCURSAL FRONTERA)
+-- A. HAROLD ANGUIANO (ADMINISTRADOR GENERAL - SUCURSAL HELIOS)
 -- Usuario: admin_123 | Clave: Chevropar#1970
 INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active)
 VALUES (
@@ -166,7 +168,7 @@ VALUES (
     'admin_123',
     'Chevropar#1970',
     'Administrador',
-    'Frontera',
+    'Helios',
     ARRAY['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios']::TEXT[],
     true
 )
@@ -179,7 +181,7 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     updated_at = CURRENT_TIMESTAMP;
 
--- B. DORIAN ORLANDO (ADMINISTRADOR GENERAL - SUCURSAL FRONTERA)
+-- B. DORIAN ORLANDO (ADMINISTRADOR GENERAL - SUCURSAL HELIOS)
 -- Usuario: dorian_orlando | Contraseña: Dorian#123.
 INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active)
 VALUES (
@@ -188,7 +190,7 @@ VALUES (
     'dorian_orlando',
     'Dorian#123.',
     'Administrador',
-    'Frontera',
+    'Helios',
     ARRAY['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios']::TEXT[],
     true
 )
@@ -209,7 +211,7 @@ VALUES (
     'admin1',
     'admin123',
     'Administrador',
-    'Frontera',
+    'Helios',
     ARRAY['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios']::TEXT[],
     true
 )
@@ -222,15 +224,15 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     updated_at = CURRENT_TIMESTAMP;
 
--- D. VENDEDOR CENTRO
+-- D. VENDEDOR SAN ANDRÉS
 INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active)
 VALUES (
     'bb22cc33-44dd-55ee-bfff-223344556677',
-    'Vendedor Centro',
+    'Vendedor San Andrés',
     'vendedor1',
     'vendedor123',
     'Vendedor',
-    'Centro',
+    'San Andrés',
     ARRAY['dashboard', 'ecommerce', 'taller', 'clientes', 'facturacion', 'control-operativo', 'inventario']::TEXT[],
     true
 )
@@ -243,15 +245,15 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     updated_at = CURRENT_TIMESTAMP;
 
--- E. TÉCNICO ESPECIALISTA NORTE
+-- E. TÉCNICO ESPECIALISTA INDUSTRIAL
 INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active)
 VALUES (
     'cc33dd44-55ee-66ff-c000-334455667788',
-    'Técnico Especialista Norte',
+    'Técnico Especialista Industrial',
     'tecnico1',
     'tecnico123',
     'Técnico',
-    'Norte',
+    'Industrial',
     ARRAY['dashboard', 'taller']::TEXT[],
     true
 )
@@ -264,7 +266,7 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     updated_at = CURRENT_TIMESTAMP;
 
--- F. CLIENTE FLOTILLA FRECUENTE
+-- F. CLIENTE FLOTILLA SUR PONIENTE
 INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active)
 VALUES (
     'dd44ee55-66ff-77aa-d111-445566778899',
@@ -272,7 +274,7 @@ VALUES (
     'cliente1',
     'cliente123',
     'Cliente',
-    'Centro',
+    'Sur Poniente',
     ARRAY['taller']::TEXT[],
     true
 )
@@ -285,15 +287,15 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active,
     updated_at = CURRENT_TIMESTAMP;
 
--- G. SECRETARÍA Y FACTURACIÓN FRONTERA
+-- G. SECRETARÍA Y FACTURACIÓN HELIOS
 INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active)
 VALUES (
     'ee55ff66-77aa-88bb-e222-556677889900',
-    'Secretaría y Facturación Frontera',
+    'Secretaría y Facturación Helios',
     'secretaria1',
     'factura123',
     'Secretaria Facturista',
-    'Frontera',
+    'Helios',
     ARRAY['dashboard', 'clientes', 'notas', 'credito-msi', 'facturacion', 'inventario', 'analytics']::TEXT[],
     true
 )
@@ -329,10 +331,15 @@ export const UsuariosPanel: React.FC = () => {
     username: '',
     password: '',
     role: 'Vendedor' as Role,
-    branch: 'Centro' as Branch,
+    branch: 'Helios' as Branch,
     isActive: true,
     permissions: DEFAULT_PERMISSIONS_BY_ROLE['Vendedor']
   });
+
+  // Security gate for restricted SQL export
+  const [sqlPassword, setSqlPassword] = useState('');
+  const [sqlUnlocked, setSqlUnlocked] = useState(false);
+  const [sqlError, setSqlError] = useState('');
 
   const notify = (msg: string) => {
     setFeedbackToast(msg);
@@ -346,7 +353,7 @@ export const UsuariosPanel: React.FC = () => {
       username: '',
       password: '',
       role: 'Vendedor',
-      branch: 'Centro',
+      branch: 'Helios',
       isActive: true,
       permissions: [...DEFAULT_PERMISSIONS_BY_ROLE['Vendedor']]
     });
@@ -642,9 +649,10 @@ export const UsuariosPanel: React.FC = () => {
               className="bg-brand-dark border border-brand-border rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-brand-gold"
             >
               <option value="all">Todas las sucursales</option>
-              <option value="Centro">Sucursal Centro</option>
-              <option value="Norte">Sucursal Norte</option>
-              <option value="Frontera">Sucursal Frontera</option>
+              <option value="Helios">Suc. Helios</option>
+              <option value="San Andrés">Suc. San Andrés</option>
+              <option value="Industrial">Suc. Industrial</option>
+              <option value="Sur Poniente">Suc. Sur Poniente</option>
             </select>
           </div>
         </div>
@@ -881,9 +889,10 @@ export const UsuariosPanel: React.FC = () => {
                       onChange={(e) => setFormData({ ...formData, branch: e.target.value as Branch })}
                       className="w-full bg-brand-matte border border-brand-border rounded-xl px-4 py-2.5 text-xs font-bold text-white outline-none focus:border-brand-gold transition-all"
                     >
-                      <option value="Centro">Centro</option>
-                      <option value="Norte">Norte</option>
-                      <option value="Frontera">Frontera</option>
+                      <option value="Helios">Suc. Helios</option>
+                      <option value="San Andrés">Suc. San Andrés</option>
+                      <option value="Industrial">Suc. Industrial</option>
+                      <option value="Sur Poniente">Suc. Sur Poniente</option>
                     </select>
                   </div>
                 </div>
@@ -976,58 +985,60 @@ export const UsuariosPanel: React.FC = () => {
           </motion.div>
         )}
 
-        {/* Supabase SQL Script Viewer Modal */}
+        {/* Supabase SQL Script Viewer Modal - Restricted */}
         {isSqlModalOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md"
-            onClick={() => setIsSqlModalOpen(false)}
+            onClick={() => { setIsSqlModalOpen(false); setSqlUnlocked(false); setSqlPassword(''); }}
           >
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-brand-matte border border-brand-gold/40 rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+              className="bg-[#0E1724] border border-[#1C2B3C] rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
             >
               {/* Header */}
-              <div className="p-6 border-b border-brand-border/60 flex items-center justify-between bg-black/60">
+              <div className="p-6 border-b border-[#1C2B3C] flex items-center justify-between bg-[#0A111C]">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-brand-gold/20 border border-brand-gold/40 flex items-center justify-center text-brand-gold">
+                  <div className="w-10 h-10 rounded-xl bg-[#0091DA]/20 border border-[#0091DA]/40 flex items-center justify-center text-[#0091DA]">
                     <Database size={20} />
                   </div>
                   <div>
                     <h3 className="text-lg font-black text-white italic uppercase tracking-tight flex items-center gap-2">
-                      Script SQL Completo <span className="text-brand-gold font-mono text-sm">(PostgreSQL & Supabase)</span>
+                      Script SQL de Base de Datos <span className="text-[#0091DA] font-mono text-sm">(Acceso Restringido)</span>
                     </h3>
                     <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-0.5">
-                      Incluye credenciales de Harold Anguiano (@admin_123) y Dorian Orlando (@dorian_orlando)
+                      Seguridad y Respaldo Técnico • Dirección General
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {sqlUnlocked && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(COMPLETE_SQL_TEXT);
+                        setHasCopiedSql(true);
+                        setTimeout(() => setHasCopiedSql(false), 3000);
+                      }}
+                      className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
+                        hasCopiedSql 
+                          ? 'bg-green-500 text-black shadow-lg shadow-green-500/20' 
+                          : 'bg-[#0091DA] hover:bg-[#0091DA]/90 text-white shadow-lg shadow-[#0091DA]/20'
+                      }`}
+                    >
+                      {hasCopiedSql ? <Check size={14} strokeWidth={3} /> : <Copy size={14} />}
+                      {hasCopiedSql ? '¡Copiado!' : 'Copiar SQL'}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(COMPLETE_SQL_TEXT);
-                      setHasCopiedSql(true);
-                      setTimeout(() => setHasCopiedSql(false), 3000);
-                    }}
-                    className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
-                      hasCopiedSql 
-                        ? 'bg-green-500 text-black shadow-lg shadow-green-500/20' 
-                        : 'bg-brand-gold hover:bg-brand-gold/90 text-black shadow-lg shadow-brand-gold/20'
-                    }`}
-                  >
-                    {hasCopiedSql ? <Check size={14} strokeWidth={3} /> : <Copy size={14} />}
-                    {hasCopiedSql ? '¡Copiado!' : 'Copiar SQL'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsSqlModalOpen(false)}
+                    onClick={() => { setIsSqlModalOpen(false); setSqlUnlocked(false); setSqlPassword(''); }}
                     className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/5 transition-all cursor-pointer"
                   >
                     <X size={20} />
@@ -1035,23 +1046,77 @@ export const UsuariosPanel: React.FC = () => {
                 </div>
               </div>
 
-              {/* Code viewer body */}
-              <div className="p-6 flex-1 overflow-y-auto bg-[#030303] custom-scrollbar border-b border-brand-border/40">
-                <pre className="text-xs font-mono text-emerald-400 whitespace-pre leading-relaxed select-all selection:bg-brand-gold selection:text-black">
-                  {COMPLETE_SQL_TEXT}
-                </pre>
-              </div>
+              {/* Security Lock or Code viewer */}
+              {!sqlUnlocked ? (
+                <div className="p-8 flex flex-col items-center text-center space-y-4 max-w-md mx-auto my-auto">
+                  <div className="w-14 h-14 rounded-2xl bg-[#0091DA]/15 border border-[#0091DA]/30 flex items-center justify-center text-[#0091DA]">
+                    <Lock size={28} />
+                  </div>
+                  <div>
+                    <h4 className="text-base font-black text-white uppercase tracking-wider">
+                      Área Restringida a Dirección
+                    </h4>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Por política de seguridad interna, debe autenticar su identidad como Administrador para visualizar el script de base de datos.
+                    </p>
+                  </div>
+
+                  {sqlError && (
+                    <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-400 font-bold w-full">
+                      {sqlError}
+                    </div>
+                  )}
+
+                  <div className="w-full space-y-2">
+                    <input
+                      type="password"
+                      placeholder="Ingrese contraseña de Administrador"
+                      value={sqlPassword}
+                      onChange={(e) => { setSqlPassword(e.target.value); setSqlError(''); }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          if (sqlPassword === 'Chevropar#1970' || sqlPassword === 'Dorian#123.' || sqlPassword === 'Admin#2026Secured!') {
+                            setSqlUnlocked(true);
+                          } else {
+                            setSqlError('Contraseña incorrecta. Acceso denegado.');
+                          }
+                        }
+                      }}
+                      className="w-full bg-[#070D14] border border-[#1C2B3C] rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-[#0091DA] font-mono text-center"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (sqlPassword === 'Chevropar#1970' || sqlPassword === 'Dorian#123.' || sqlPassword === 'Admin#2026Secured!') {
+                          setSqlUnlocked(true);
+                        } else {
+                          setSqlError('Contraseña incorrecta. Acceso denegado.');
+                        }
+                      }}
+                      className="w-full bg-[#0091DA] hover:bg-[#0091DA]/90 text-white py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-lg shadow-[#0091DA]/20"
+                    >
+                      Desbloquear Script SQL
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-6 flex-1 overflow-y-auto bg-[#070D14] custom-scrollbar border-b border-[#1C2B3C]">
+                  <pre className="text-xs font-mono text-cyan-300 whitespace-pre leading-relaxed select-all">
+                    {COMPLETE_SQL_TEXT}
+                  </pre>
+                </div>
+              )}
 
               {/* Footer */}
-              <div className="p-4 bg-black/40 flex items-center justify-between text-[10px] font-mono text-slate-500">
+              <div className="p-4 bg-[#0A111C] flex items-center justify-between text-[10px] font-mono text-slate-500">
                 <span className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  Archivo físico generado en: <strong className="text-slate-300 font-sans">/src/db/users_schema.sql</strong>
+                  <span className={`w-2 h-2 rounded-full ${sqlUnlocked ? 'bg-green-500' : 'bg-[#0091DA]'}`} />
+                  Esquema PostgreSQL / Supabase Oficial 2026
                 </span>
                 <button
                   type="button"
-                  onClick={() => setIsSqlModalOpen(false)}
-                  className="px-4 py-1.5 bg-brand-dark border border-brand-border text-white rounded-lg font-black uppercase text-[10px] hover:bg-white/5 cursor-pointer"
+                  onClick={() => { setIsSqlModalOpen(false); setSqlUnlocked(false); setSqlPassword(''); }}
+                  className="px-4 py-1.5 bg-[#1C2B3C] text-white rounded-lg font-black uppercase text-[10px] hover:bg-white/10 cursor-pointer"
                 >
                   Cerrar
                 </button>

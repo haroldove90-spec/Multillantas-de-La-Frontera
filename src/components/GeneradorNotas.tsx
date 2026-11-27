@@ -143,7 +143,7 @@ export const GeneradorNotas: React.FC = () => {
     type: 'Venta',
     items: [],
     anticipo: 0,
-    branch: 'Frontera'
+    branch: 'Helios'
   });
 
   const [customerSearch, setCustomerSearch] = useState('');
@@ -362,7 +362,7 @@ export const GeneradorNotas: React.FC = () => {
 
     setIsNoteModalOpen(false);
     // Reset form
-    setNoteForm({ clienteId: '', type: 'Venta', items: [], anticipo: 0, branch: 'Frontera' });
+    setNoteForm({ clienteId: '', type: 'Venta', items: [], anticipo: 0, branch: 'Helios' });
     setFacturarVenta(false);
     setFacturarNombre('');
     setFacturarRfc('');
@@ -426,12 +426,12 @@ export const GeneradorNotas: React.FC = () => {
         <div className="flex items-center gap-4 flex-1">
           <Filter size={18} className="text-slate-600" />
           <div className="flex gap-2">
-            {(['Todas', 'Centro', 'Norte', 'Frontera'] as const).map(b => (
+            {(['Todas', 'Helios', 'San Andrés', 'Industrial', 'Sur Poniente'] as const).map(b => (
               <button
                 key={b}
                 onClick={() => setSelectedBranch(b)}
                 className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${
-                  selectedBranch === b ? 'bg-brand-red border-brand-red text-white' : 'bg-brand-dark border-brand-border text-slate-500 hover:text-white'
+                  selectedBranch === b ? 'bg-[#0091DA] border-[#0091DA] text-white' : 'bg-brand-dark border-brand-border text-slate-500 hover:text-white'
                 }`}
               >
                 {b}
@@ -565,11 +565,12 @@ export const GeneradorNotas: React.FC = () => {
                         <select 
                             value={noteForm.branch}
                             onChange={(e) => setNoteForm({...noteForm, branch: e.target.value as Branch})}
-                            className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-brand-red transition-all"
+                            className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-[#0091DA] transition-all"
                         >
-                            <option value="Centro">CENTRO</option>
-                            <option value="Norte">NORTE</option>
-                            <option value="Frontera">FRONTERA</option>
+                            <option value="Helios">Suc. Helios</option>
+                            <option value="San Andrés">Suc. San Andrés</option>
+                            <option value="Industrial">Suc. Industrial</option>
+                            <option value="Sur Poniente">Suc. Sur Poniente</option>
                         </select>
                     </div>
                     <div className="space-y-2">

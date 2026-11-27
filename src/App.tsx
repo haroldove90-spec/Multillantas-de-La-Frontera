@@ -50,13 +50,14 @@ import { PlataformaCobroPanel } from './components/PlataformaCobroPanel';
 import { UsuariosPanel } from './components/UsuariosPanel';
 import { ManualUsuarioModal } from './components/ManualUsuarioModal';
 import { AppLogo } from './components/AppLogo';
+import { StockCatalogTable } from './components/StockCatalogTable';
 import { getTires, saveTires, resetCatalogTires, addAuditLog, getLoggedUser, clearLoggedUser, getMercadoPagoConfig, saveMercadoPagoConfig, getCXC } from './utils/persistentStorage';
 import { LoginScreen } from './components/LoginScreen';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(() => getLoggedUser());
   const [role, setRole] = useState<Role>(() => getLoggedUser()?.role || 'Administrador');
-  const [branch, setBranch] = useState<Branch>(() => getLoggedUser()?.branch || 'Frontera');
+  const [branch, setBranch] = useState<Branch>(() => getLoggedUser()?.branch || 'Helios');
 
   useEffect(() => {
     if (currentUser) {
@@ -88,12 +89,13 @@ export default function App() {
   // States for simulation (Synchronized by Branch)
   // We use useMemo to simulate different data per branch for some stats
   const branchData = useMemo(() => {
-    const data = {
-      'Frontera': { revenue: 89450, sales: 245, workshop: 8, stock: '1,240' },
-      'Centro': { revenue: 156200, sales: 412, workshop: 15, stock: '2,100' },
-      'Norte': { revenue: 42300, sales: 98, workshop: 4, stock: '850' },
+    const data: Record<Branch, { revenue: number; sales: number; workshop: number; stock: string }> = {
+      'Helios': { revenue: 156200, sales: 412, workshop: 15, stock: '2,100' },
+      'San Andrés': { revenue: 89450, sales: 245, workshop: 8, stock: '1,240' },
+      'Industrial': { revenue: 112300, sales: 310, workshop: 12, stock: '1,680' },
+      'Sur Poniente': { revenue: 64500, sales: 160, workshop: 6, stock: '950' },
     };
-    return data[branch];
+    return data[branch] || data['Helios'];
   }, [branch]);
 
   const [salesCount, setSalesCount] = useState(branchData.sales);
@@ -118,7 +120,7 @@ export default function App() {
       reason: 'Cambio de Llantas', 
       status: 'inspeccionada', 
       entryTime: '10:30 AM', 
-      branch: 'Frontera',
+      branch: 'Helios',
       inspection: {
         completedAt: '10:45 AM',
         tires: {
@@ -136,11 +138,11 @@ export default function App() {
         ]
       }
     },
-    { id: '2', plate: 'XYZ-9876', brand: 'Ford', model: 'Lobo 2023', reason: 'Alineación y Balanceo', status: 'recepcion', entryTime: '11:15 AM', branch: 'Frontera' },
-    { id: '3', plate: 'MEX-1122', brand: 'VW', model: 'Jetta 2021', reason: 'Revisión de Suspensión', status: 'taller', entryTime: '09:45 AM', branch: 'Centro' },
-    { id: '4', plate: 'NR-5566', brand: 'Chevrolet', model: 'Aveo 2020', reason: 'Cambio de Aceite', status: 'recepcion', entryTime: '12:00 PM', branch: 'Norte' },
-    { id: '5', plate: 'GTO-9988', brand: 'Toyota', model: 'Hilux', reason: 'Alineación', status: 'taller', entryTime: '08:30 AM', branch: 'Frontera' },
-    { id: '6', plate: 'PBA-4433', brand: 'Mazda', model: '3', reason: 'Balanceo', status: 'recepcion', entryTime: '01:20 PM', branch: 'Centro' },
+    { id: '2', plate: 'XYZ-9876', brand: 'Ford', model: 'Lobo 2023', reason: 'Alineación y Balanceo', status: 'recepcion', entryTime: '11:15 AM', branch: 'Helios' },
+    { id: '3', plate: 'MEX-1122', brand: 'VW', model: 'Jetta 2021', reason: 'Revisión de Suspensión', status: 'taller', entryTime: '09:45 AM', branch: 'San Andrés' },
+    { id: '4', plate: 'NR-5566', brand: 'Chevrolet', model: 'Aveo 2020', reason: 'Cambio de Aceite', status: 'recepcion', entryTime: '12:00 PM', branch: 'Industrial' },
+    { id: '5', plate: 'GTO-9988', brand: 'Toyota', model: 'Hilux', reason: 'Alineación', status: 'taller', entryTime: '08:30 AM', branch: 'Sur Poniente' },
+    { id: '6', plate: 'PBA-4433', brand: 'Mazda', model: '3', reason: 'Balanceo', status: 'recepcion', entryTime: '01:20 PM', branch: 'San Andrés' },
   ]);
 
   const [tiresList, setTiresList] = useState<Tire[]>(() => getTires());
@@ -274,7 +276,7 @@ export default function App() {
     nombre: '',
     telefono: '',
     placa: '',
-    sucursal: 'Frontera' as Branch,
+    sucursal: 'Helios' as Branch,
     metodoPago: 'Tarjeta de Crédito',
     metodoEntrega: 'Instalación Express en taller',
     cvv: '123',
@@ -378,14 +380,14 @@ export default function App() {
 
   const navItems = useMemo(() => [
     { id: 'dashboard', label: 'Tablero', icon: <LayoutDashboard size={20} />, roles: ['Administrador', 'Vendedor', 'Técnico', 'Secretaria Facturista'] },
-    { id: 'ecommerce', label: 'Stock', icon: <Boxes size={20} />, roles: ['Administrador', 'Vendedor', 'Tienda en línea'] },
+    { id: 'ecommerce', label: 'Stock', icon: <Boxes size={20} />, roles: ['Administrador', 'Vendedor', 'Tienda en línea', 'Proveedor'] },
     { id: 'taller', label: 'Control Taller', icon: <Car size={20} />, roles: ['Administrador', 'Técnico', 'Cliente'] },
     { id: 'clientes', label: 'Clientes', icon: <User size={20} />, roles: ['Administrador', 'Vendedor', 'Secretaria Facturista'] },
     { id: 'notas', label: 'Notas/POS', icon: <FileText size={20} />, roles: ['Administrador', 'Secretaria Facturista'] },
     { id: 'credito-msi', label: 'Cobranza y Créditos', icon: <CreditCard size={20} />, roles: ['Administrador', 'Secretaria Facturista'] },
     { id: 'facturacion', label: 'Facturación', icon: <ShieldCheck size={20} />, roles: ['Administrador', 'Vendedor', 'Secretaria Facturista'] },
     { id: 'control-operativo', label: 'Control Operativo', icon: <ShieldCheck size={20} />, roles: ['Administrador', 'Vendedor'] },
-    { id: 'inventario', label: 'Inventario', icon: <Box size={20} />, roles: ['Administrador', 'Vendedor', 'Secretaria Facturista'] },
+    { id: 'inventario', label: 'Inventario', icon: <Box size={20} />, roles: ['Administrador', 'Vendedor', 'Secretaria Facturista', 'Proveedor'] },
     { id: 'analytics', label: 'Inteligencia', icon: <Activity size={20} />, roles: ['Administrador', 'Secretaria Facturista'] },
     { id: 'plataforma-cobro', label: 'Plataforma de cobro', icon: <CreditCard size={20} />, roles: ['Administrador'] },
     { id: 'usuarios', label: 'Usuarios y Permisos', icon: <Users size={20} />, roles: ['Administrador'] },
@@ -395,6 +397,7 @@ export default function App() {
       return currentUser.permissions.includes(item.id);
     }
     // Role specific fallback logic
+    if (role === 'Proveedor') return item.id === 'ecommerce' || item.id === 'inventario';
     if (role === 'Tienda en línea') return item.id === 'ecommerce';
     if (role === 'Cliente') return item.id === 'taller';
     if (role === 'Técnico') return item.id === 'taller' || item.id === 'dashboard';
@@ -750,12 +753,12 @@ export default function App() {
                           <p className="text-[9px] font-black uppercase tracking-widest text-slate-500 mb-2">
                             Sucursal Activa
                           </p>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {(['Centro', 'Norte', 'Frontera'] as Branch[]).map((b) => (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {(['Helios', 'San Andrés', 'Industrial', 'Sur Poniente'] as Branch[]).map((b) => (
                               <button
                                 key={b}
                                 onClick={() => setBranch(b)}
-                                className={`py-1.5 px-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                                className={`py-1.5 px-2 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all ${
                                   branch === b 
                                     ? 'bg-brand-blue text-white shadow-md' 
                                     : 'bg-brand-matte text-slate-400 hover:text-white border border-brand-border/40'
@@ -846,7 +849,7 @@ export default function App() {
                     
                     {/* Branch Switcher */}
                     <div className="bg-brand-matte border border-brand-border p-1 rounded-2xl flex items-center shadow-xl">
-                      {(['Centro', 'Norte', 'Frontera'] as Branch[]).map((b) => (
+                      {(['Helios', 'San Andrés', 'Industrial', 'Sur Poniente'] as Branch[]).map((b) => (
                         <button
                           key={b}
                           onClick={() => setBranch(b)}
@@ -1159,75 +1162,18 @@ export default function App() {
               )}
 
               {activeTab === 'ecommerce' && (
-                <motion.div key="ecommerce" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-10">
-                  <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-                    <div>
-                      <h2 className="text-4xl font-black italic tracking-tighter uppercase whitespace-nowrap">STOCK DE <span className="text-brand-red">LLANTAS</span></h2>
-                      <p className="text-slate-500 font-black uppercase tracking-[0.2em] text-[10px] border-l-2 border-brand-red pl-3">Inventario físico en piso y existencias por bodega - Sucursal {branch}</p>
-                    </div>
-                    <div className="flex flex-wrap gap-3 items-center">
-                      <button 
-                        onClick={handleResetCatalog}
-                        className="bg-brand-matte border border-brand-border hover:border-brand-gold/60 text-slate-300 hover:text-white px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
-                        title="Restablece el inventario de llantas a los valores de fábrica"
-                      >
-                        <RotateCcw size={14} className="text-brand-gold" />
-                        <span>Restablecer Stock</span>
-                      </button>
-
-                      {role === 'Administrador' && (
-                        <button 
-                          onClick={() => setIsAddingProduct(true)}
-                          className="bg-brand-gold hover:bg-brand-gold/90 text-black px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg shadow-brand-gold/20 active:scale-95 transition-all cursor-pointer"
-                        >
-                          <Plus size={16} strokeWidth={3} /> Nuevo Producto
-                        </button>
-                      )}
-                      
-                      {/* Active Module Cart Button */}
-                      <button 
-                        onClick={() => setIsCartOpen(true)}
-                        className="bg-brand-red hover:bg-brand-red/90 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg shadow-brand-red/30 active:scale-95 transition-all relative group cursor-pointer"
-                      >
-                        <Boxes size={15} strokeWidth={2.5} />
-                        <span>Llantas en Pedido</span>
-                        {cartItems.length > 0 ? (
-                          <span className="bg-brand-gold text-black rounded-full px-2 py-0.5 text-[9px] font-black leading-none ml-1 animate-pulse">
-                            {cartItems.reduce((acc, curr) => acc + curr.quantity, 0)}
-                          </span>
-                        ) : (
-                          <span className="text-slate-300 text-[9px] font-black ml-1">(0)</span>
-                        )}
-                      </button>
-
-                      {/* Selects with brand color focus */}
-                      <select 
-                        onChange={(e) => setSelectedRim(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                        className="bg-brand-matte border border-brand-border rounded-xl px-4 py-2 text-xs font-black uppercase tracking-widest focus:outline-none focus:border-brand-red transition-colors text-white"
-                      >
-                        <option value="all">TODOS LOS RINES</option>
-                        {rims.map(r => <option key={r} value={r}>Rin {r}"</option>)}
-                      </select>
-                      <select 
-                        onChange={(e) => setSelectedBrand(e.target.value)}
-                        className="bg-brand-matte border border-brand-border rounded-xl px-4 py-2 text-xs font-black uppercase tracking-widest focus:outline-none focus:border-brand-gold transition-colors text-white"
-                      >
-                        <option value="all">TODAS LAS MARCAS</option>
-                        {brands.map(b => <option key={b} value={b}>{b}</option>)}
-                      </select>
-                    </div>
-                  </header>
-
-                  <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4 md:gap-6">
-                    {filteredTires.map(tire => (
-                      <ProductCard 
-                        key={tire.id} 
-                        tire={tire} 
-                        onSell={() => addToCart(tire)} 
-                        isCustomer={true}
-                      />
-                    ))}
-                  </div>
+                <motion.div key="ecommerce" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                  <StockCatalogTable 
+                    tires={tiresList}
+                    onTiresChange={(newTires) => {
+                      setTiresList(newTires);
+                      saveTires(newTires);
+                    }}
+                    userRole={role}
+                    userBranch={branch}
+                    currentUser={currentUser}
+                    onAddToCart={(tire) => addToCart(tire)}
+                  />
                 </motion.div>
               )}
 
@@ -1681,9 +1627,10 @@ export default function App() {
                       onChange={(e) => setCheckoutData({...checkoutData, sucursal: e.target.value as Branch})}
                       className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-2.5 text-xs text-white focus:border-brand-red transition-all outline-none"
                     >
-                      <option value="Frontera">Sucursal Frontera (Matriz)</option>
-                      <option value="Centro">Sucursal Centro</option>
-                      <option value="Norte">Sucursal Norte</option>
+                      <option value="Helios">Sucursal Helios (Matriz)</option>
+                      <option value="San Andrés">Sucursal San Andrés</option>
+                      <option value="Industrial">Sucursal Industrial</option>
+                      <option value="Sur Poniente">Sucursal Sur Poniente</option>
                     </select>
                   </div>
                 </div>

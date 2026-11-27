@@ -6,7 +6,6 @@ import {
   ArrowRightLeft, 
   History, 
   AlertTriangle, 
-  DollarSign, 
   Grid, 
   List, 
   Filter, 
@@ -29,21 +28,44 @@ import {
   EyeOff,
   Upload,
   Save,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Calendar,
+  Check,
+  X,
+  Printer,
+  ShieldCheck,
+  Building2,
+  FileText,
+  Clock,
+  ArrowDownRight,
+  ArrowUpRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Tire, 
   Branch, 
   Role, 
-  InventoryMovement, 
+  WarehouseName,
+  LocationName,
   StockTransfer, 
   TransferStatus,
-  MovementType,
-  WarehouseName,
-  TireCategory
+  SupplierOrder,
+  PhysicalInventoryAudit,
+  ServiceNote
 } from '../types';
-import { getTires, saveTires, addAuditLog } from '../utils/persistentStorage';
+import { 
+  getTires, 
+  saveTires, 
+  getStockTransfers, 
+  saveStockTransfers, 
+  getSupplierOrders, 
+  saveSupplierOrders, 
+  getPhysicalAudits, 
+  savePhysicalAudits, 
+  addAuditLog,
+  getNotes
+} from '../utils/persistentStorage';
+import { AppLogo } from './AppLogo';
 
 interface InventarioPanelProps {
   userRole: Role;
@@ -57,22 +79,51 @@ interface LogNotification {
   timestamp: string;
 }
 
-const NOTIFICATIONS_STORAGE_KEY = 'multillantas_warehouse_notifs_v1';
+const NOTIFICATIONS_STORAGE_KEY = 'multillantas_warehouse_notifs_v4';
 
 export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) => {
-  const [viewMode, setViewMode] = useState<'grid' | 'list' | 'table'>('grid');
+  // Main sub-tabs: 'stock' | 'transfers' | 'supplier-orders' | 'physical-audit' | 'sales-report'
+  const [mainTab, setMainTab] = useState<'stock' | 'transfers' | 'supplier-orders' | 'physical-audit' | 'sales-report'>('stock');
+
+  // Stock & tires state
   const [tires, setTires] = useState<Tire[]>(() => getTires());
-  const [exchangeRate, setExchangeRate] = useState(20.50);
+  const [transfers, setTransfers] = useState<StockTransfer[]>(() => getStockTransfers());
+  const [supplierOrders, setSupplierOrders] = useState<SupplierOrder[]>(() => getSupplierOrders());
+  const [physicalAudits, setPhysicalAudits] = useState<PhysicalInventoryAudit[]>(() => getPhysicalAudits());
+  const [notes] = useState<ServiceNote[]>(() => getNotes());
+
+  // Listen to cross-component state updates
+  useEffect(() => {
+    const handleSync = () => {
+      setTires(getTires());
+      setTransfers(getStockTransfers());
+      setSupplierOrders(getSupplierOrders());
+      setPhysicalAudits(getPhysicalAudits());
+    };
+    window.addEventListener('multillantas_state_update', handleSync);
+    return () => window.removeEventListener('multillantas_state_update', handleSync);
+  }, []);
+
+  const isAdmin = userRole === 'Administrador';
+
+  // ==========================================
+  // TAB 1: STOCK & EXISTENCIAS STATE
+  // ==========================================
+  const [viewMode, setViewMode] = useState<'grid' | 'list' | 'table'>('table');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBrand, setSelectedBrand] = useState('Todas');
   const [selectedCategory, setSelectedCategory] = useState<'Todas' | 'Nueva' | 'Seminueva' | 'Rines'>('Todas');
+  
+  // Channels: 'sucursales' | 'bodega1' | 'bodega2'
+  const [activeAccessTab, setActiveAccessTab] = useState<'sucursales' | 'bodega1' | 'bodega2'>('sucursales');
 
-  // Excel-like editable table state
+  // Editable table data state
   const [tableEditableData, setTableEditableData] = useState<Record<string, {
     price: number;
-    centro: number;
-    norte: number;
-    frontera: number;
+    helios: number;
+    sanAndres: number;
+    industrial: number;
+    surPoniente: number;
     bodega1: number;
     bodega2: number;
     saved?: boolean;
@@ -83,9 +134,10 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
     tires.forEach(t => {
       initial[t.id] = {
         price: t.price || 0,
-        centro: t.branchStocks?.['Centro'] || 0,
-        norte: t.branchStocks?.['Norte'] || 0,
-        frontera: t.branchStocks?.['Frontera'] || 0,
+        helios: t.branchStocks?.['Helios'] || 0,
+        sanAndres: t.branchStocks?.['San Andrés'] || 0,
+        industrial: t.branchStocks?.['Industrial'] || 0,
+        surPoniente: t.branchStocks?.['Sur Poniente'] || 0,
         bodega1: t.warehouseStocks?.['Bodega 1'] || 0,
         bodega2: t.warehouseStocks?.['Bodega 2'] || 0,
         saved: false
@@ -93,21 +145,20 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
     });
     setTableEditableData(initial);
   }, [tires]);
-  
-  // Custom notifications state
+
+  // Notifications state
   const [notifications, setNotifications] = useState<LogNotification[]>(() => {
     if (typeof window === 'undefined') return [];
     const stored = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
     if (stored) {
       try { return JSON.parse(stored); } catch (e) { return []; }
     }
-    // Return sample initial notifications if none exist
     const initial: LogNotification[] = [
       {
         id: 'n1',
         type: 'system',
-        title: 'Sincronización de Bodegas',
-        message: 'Inventarios de Bodega 1 (Nacional) y Bodega 2 (Importaciones) se encuentran activos y vinculados.',
+        title: 'Sincronización Operativa 4 Sucursales',
+        message: 'Inventario unificado entre Helios, San Andrés, Industrial y Sur Poniente vinculado a Bodega 1 y Bodega 2.',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }
     ];
@@ -115,609 +166,573 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
     return initial;
   });
 
-  // Admin Level Access Tabs: 'sucursales' | 'bodega1' | 'bodega2'
-  const [activeAccessTab, setActiveAccessTab] = useState<'sucursales' | 'bodega1' | 'bodega2'>('sucursales');
-
-  // Modals state
-  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
-  const [isMovementModalOpen, setIsMovementModalOpen] = useState(false);
-  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<Tire | null>(null);
-  const [productForm, setProductForm] = useState({
-    brand: '',
-    model: '',
-    category: 'Nueva' as TireCategory,
-    width: 205,
-    profile: 55,
-    rim: 16,
-    price: 1500,
-    discount: 0,
-    image: '',
-    isActive: true,
-    centroStock: 0,
-    norteStock: 0,
-    fronteraStock: 0,
-    bodega1Stock: 0,
-    bodega2Stock: 0
-  });
-
-  // States for individual card direct registration
-  const [editingTireId, setEditingTireId] = useState<string | null>(null);
-  const [directAddQty, setDirectAddQty] = useState<number>(0);
-
-  // Advanced Transfer Cart Form State (supports multiple item transferring)
-  const [transferSource, setTransferSource] = useState<Branch | WarehouseName>('Bodega 1');
-  const [transferDest, setTransferDest] = useState<Branch | WarehouseName>('Frontera');
-  const [transferCart, setTransferCart] = useState<Array<{ tireId: string; quantity: number }>>([
-    { tireId: '', quantity: 1 }
-  ]);
-  const [transferError, setTransferError] = useState('');
-
-  // Individual Entrada Form State (expanded to support all branches & bodegas)
-  const [entradaTarget, setEntradaTarget] = useState<Branch | WarehouseName>('Bodega 1');
-  const [entradaTireId, setEntradaTireId] = useState('');
-  const [entradaQty, setEntradaQty] = useState<number>(10);
-  const [entradaReason, setEntradaReason] = useState('Importación Directa');
-  const [entradaError, setEntradaError] = useState('');
-
-  // Sync state with standard events
-  useEffect(() => {
-    const handleStateUpdate = () => {
-      setTires(getTires());
-    };
-    window.addEventListener('multillantas_state_update', handleStateUpdate);
-    return () => window.removeEventListener('multillantas_state_update', handleStateUpdate);
-  }, []);
-
-  // Save notifications helper
   const addAndSaveNotification = (type: 'incoming' | 'outgoing' | 'transfer' | 'system', title: string, message: string) => {
-    const newNotif: LogNotification = {
-      id: 'notif-' + Math.random().toString(36).substr(2, 9),
+    const newN: LogNotification = {
+      id: 'notif-' + Date.now(),
       type,
       title,
       message,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     };
-    const updated = [newNotif, ...notifications].slice(0, 30); // Keep last 30
+    const updated = [newN, ...notifications.slice(0, 49)];
     setNotifications(updated);
-    localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(updated));
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(updated));
+    }
   };
 
   const clearNotifications = () => {
     setNotifications([]);
-    localStorage.removeItem(NOTIFICATIONS_STORAGE_KEY);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(NOTIFICATIONS_STORAGE_KEY);
+    }
   };
 
-  // Filters calculation
-  const brands = useMemo(() => ['Todas', ...new Set(tires.map(t => t.brand))], [tires]);
-  
+  // Brands list
+  const brands = useMemo(() => {
+    const list = Array.from(new Set(tires.map(t => t.brand))).filter(Boolean);
+    return ['Todas', ...list.sort()];
+  }, [tires]);
+
+  // Filtered tires for stock view
   const filteredTires = useMemo(() => {
     return tires.filter(tire => {
-      const matchesSearch = tire.model.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                           tire.brand.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                           tire.size.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesBrand = selectedBrand === 'Todas' || tire.brand === selectedBrand;
+      const matchSearch = 
+        (tire.brand || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (tire.model || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (tire.size || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (tire.code || '').toLowerCase().includes(searchTerm.toLowerCase());
       
-      let matchesCategory = true;
+      const matchBrand = selectedBrand === 'Todas' || tire.brand === selectedBrand;
+      
+      let matchCat = true;
       if (selectedCategory === 'Nueva') {
-        matchesCategory = tire.category === 'Nueva' || (!tire.category && !tire.model.toLowerCase().includes('usad') && !tire.model.toLowerCase().includes('rin'));
+        matchCat = tire.category === 'Nueva' || !tire.category;
       } else if (selectedCategory === 'Seminueva') {
-        matchesCategory = tire.category === 'Seminueva' || tire.model.toLowerCase().includes('usad') || tire.model.toLowerCase().includes('seminuev');
+        matchCat = tire.category === 'Seminueva' || tire.model.toLowerCase().includes('usad') || tire.model.toLowerCase().includes('semi');
       } else if (selectedCategory === 'Rines') {
-        matchesCategory = tire.category === 'Rines' || tire.model.toLowerCase().includes('rin') || tire.brand.toLowerCase().includes('rin');
+        matchCat = tire.category === 'Rines' || tire.brand.toLowerCase().includes('rin');
       }
 
-      return matchesSearch && matchesBrand && matchesCategory;
+      return matchSearch && matchBrand && matchCat;
     });
   }, [tires, searchTerm, selectedBrand, selectedCategory]);
 
-  // Excel Table Handlers
+  // Fast inline stock adjustment
+  const handleDirectAdd = (tireId: string, location: Branch | WarehouseName) => {
+    const qty = 4;
+    const updated = tires.map(t => {
+      if (t.id === tireId) {
+        if (location === 'Bodega 1' || location === 'Bodega 2') {
+          const wStocks = { ...(t.warehouseStocks || { 'Bodega 1': 0, 'Bodega 2': 0 }) };
+          wStocks[location] = (wStocks[location] || 0) + qty;
+          return {
+            ...t,
+            stock: t.stock + qty,
+            warehouseStocks: wStocks
+          };
+        } else {
+          const bStocks = { ...t.branchStocks };
+          bStocks[location as Branch] = (bStocks[location as Branch] || 0) + qty;
+          return {
+            ...t,
+            stock: t.stock + qty,
+            branchStocks: bStocks
+          };
+        }
+      }
+      return t;
+    });
+
+    saveTires(updated);
+    setTires(updated);
+
+    const tireObj = tires.find(t => t.id === tireId);
+    addAndSaveNotification('incoming', 'Ingreso Directo', `Se añadieron +${qty} pzas a ${tireObj?.brand} ${tireObj?.model} en ${location}.`);
+    addAuditLog('Administrador', 'Ingreso Stock', 'Tire', tireId, 'Helios', `Ingreso directo rápido de +${qty} unidades en ${location}`);
+  };
+
+  // Table cell editing
+  const handleTableCellChange = (tireId: string, field: 'price' | 'helios' | 'sanAndres' | 'industrial' | 'surPoniente' | 'bodega1' | 'bodega2', value: number) => {
+    setTableEditableData(prev => ({
+      ...prev,
+      [tireId]: {
+        ...prev[tireId],
+        [field]: value,
+        saved: false
+      }
+    }));
+  };
+
   const handleSaveTableRow = (tireId: string) => {
-    const editData = tableEditableData[tireId];
-    if (!editData) return;
+    const row = tableEditableData[tireId];
+    if (!row) return;
 
     const updated = tires.map(t => {
       if (t.id === tireId) {
-        const newBranchStocks = {
-          Centro: Number(editData.centro || 0),
-          Norte: Number(editData.norte || 0),
-          Frontera: Number(editData.frontera || 0)
+        const branchStocks: Record<Branch, number> = {
+          'Helios': Math.max(0, Number(row.helios)),
+          'San Andrés': Math.max(0, Number(row.sanAndres)),
+          'Industrial': Math.max(0, Number(row.industrial)),
+          'Sur Poniente': Math.max(0, Number(row.surPoniente)),
         };
-        const newWarehouseStocks = {
-          'Bodega 1': Number(editData.bodega1 || 0),
-          'Bodega 2': Number(editData.bodega2 || 0)
+        const warehouseStocks: Record<WarehouseName, number> = {
+          'Bodega 1': Math.max(0, Number(row.bodega1)),
+          'Bodega 2': Math.max(0, Number(row.bodega2)),
         };
-        const newTotal = Object.values(newBranchStocks).reduce((a, b) => a + b, 0) + Object.values(newWarehouseStocks).reduce((a, b) => a + b, 0);
+        const total = 
+          branchStocks['Helios'] + branchStocks['San Andrés'] + 
+          branchStocks['Industrial'] + branchStocks['Sur Poniente'] + 
+          warehouseStocks['Bodega 1'] + warehouseStocks['Bodega 2'];
 
         return {
           ...t,
-          price: Number(editData.price || 0),
-          stock: newTotal,
-          branchStocks: newBranchStocks,
-          warehouseStocks: newWarehouseStocks
+          price: Math.max(0, Number(row.price)),
+          branchStocks,
+          warehouseStocks,
+          stock: total
         };
       }
       return t;
     });
 
-    setTires(updated);
     saveTires(updated);
+    setTires(updated);
+
     setTableEditableData(prev => ({
       ...prev,
-      [tireId]: { ...prev[tireId], saved: true }
+      [tireId]: {
+        ...prev[tireId],
+        saved: true
+      }
     }));
 
-    setTimeout(() => {
-      setTableEditableData(prev => ({
-        ...prev,
-        [tireId]: { ...prev[tireId], saved: false }
-      }));
-    }, 2000);
-
-    const t = tires.find(item => item.id === tireId);
-    addAndSaveNotification('system', 'Guardado en Tabla Rápida', `Se actualizaron existencias y precio de ${t?.brand} ${t?.model}.`);
+    addAndSaveNotification('system', 'Actualización de Fila', `Fila de producto ${tireId} actualizada en sistema ERP.`);
+    addAuditLog('Administrador', 'Edición Rápida Tabla', 'Tire', tireId, 'Helios', `Ajuste de existencias y precio en tabla ERP.`);
   };
 
-  const handleSaveAllTableRows = () => {
-    const updated = tires.map(t => {
-      const editData = tableEditableData[t.id];
-      if (editData) {
-        const newBranchStocks = {
-          Centro: Number(editData.centro || 0),
-          Norte: Number(editData.norte || 0),
-          Frontera: Number(editData.frontera || 0)
-        };
-        const newWarehouseStocks = {
-          'Bodega 1': Number(editData.bodega1 || 0),
-          'Bodega 2': Number(editData.bodega2 || 0)
-        };
-        const newTotal = Object.values(newBranchStocks).reduce((a, b) => a + b, 0) + Object.values(newWarehouseStocks).reduce((a, b) => a + b, 0);
+  // ==========================================
+  // TAB 2: TRASPASOS EN TRÁNSITO (2-STEP FLOW)
+  // ==========================================
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [transferSource, setTransferSource] = useState<LocationName>('Bodega 1');
+  const [transferDest, setTransferDest] = useState<LocationName>('Helios');
+  const [transferSelectedTireId, setTransferSelectedTireId] = useState('');
+  const [transferQty, setTransferQty] = useState(2);
+  const [transferNotes, setTransferNotes] = useState('');
+  const [transferError, setTransferError] = useState('');
 
-        return {
-          ...t,
-          price: Number(editData.price || 0),
-          stock: newTotal,
-          branchStocks: newBranchStocks,
-          warehouseStocks: newWarehouseStocks
-        };
+  // Step 1: Create transfer (Leaves stock in transit, deducts from origin only)
+  const handleCreateTransfer = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTransferError('');
+
+    if (transferSource === transferDest) {
+      setTransferError('El origen y el destino no pueden ser iguales.');
+      return;
+    }
+    if (!transferSelectedTireId) {
+      setTransferError('Por favor selecciona el neumático que deseas traspasar.');
+      return;
+    }
+    if (transferQty <= 0) {
+      setTransferError('La cantidad debe ser mayor a 0.');
+      return;
+    }
+
+    const tire = tires.find(t => t.id === transferSelectedTireId);
+    if (!tire) {
+      setTransferError('Producto no encontrado.');
+      return;
+    }
+
+    // Check available stock at source
+    let available = 0;
+    if (transferSource === 'Bodega 1' || transferSource === 'Bodega 2') {
+      available = tire.warehouseStocks?.[transferSource] || 0;
+    } else {
+      available = tire.branchStocks[transferSource as Branch] || 0;
+    }
+
+    if (available < transferQty) {
+      setTransferError(`Stock insuficiente en ${transferSource}. Disponible: ${available}, Solicitado: ${transferQty}.`);
+      return;
+    }
+
+    // Deduct stock from origin ONLY (Does NOT add to destination until verified physically)
+    const updatedTires = tires.map(t => {
+      if (t.id === transferSelectedTireId) {
+        if (transferSource === 'Bodega 1' || transferSource === 'Bodega 2') {
+          const w = { ...(t.warehouseStocks || { 'Bodega 1': 0, 'Bodega 2': 0 }) };
+          w[transferSource] = Math.max(0, (w[transferSource] || 0) - transferQty);
+          return { ...t, stock: t.stock - transferQty, warehouseStocks: w };
+        } else {
+          const b = { ...t.branchStocks };
+          b[transferSource as Branch] = Math.max(0, (b[transferSource as Branch] || 0) - transferQty);
+          return { ...t, stock: t.stock - transferQty, branchStocks: b };
+        }
       }
       return t;
     });
 
-    setTires(updated);
-    saveTires(updated);
-    addAndSaveNotification('system', 'Inventario Masivo Actualizado', 'Se guardaron todos los cambios de existencias y precios del catálogo.');
+    saveTires(updatedTires);
+    setTires(updatedTires);
+
+    // Create Transfer Record with Status "EN TRÁNSITO"
+    const folioNumber = `TR-${new Date().getFullYear()}-${String(transfers.length + 42).padStart(4, '0')}`;
+    const newTransfer: StockTransfer = {
+      id: 'TR-' + Date.now(),
+      folio: folioNumber,
+      tireId: tire.id,
+      tireCode: tire.code || tire.id,
+      tireDesc: `${tire.brand} ${tire.model} (${tire.size})`,
+      fromBranch: transferSource,
+      toBranch: transferDest,
+      quantity: transferQty,
+      status: 'EN TRÁNSITO',
+      sentDate: new Date().toISOString(),
+      sentUser: 'Harold Anguiano',
+      notes: transferNotes || 'Traspaso solicitado entre sucursales/bodegas'
+    };
+
+    const updatedTransfers = [newTransfer, ...transfers];
+    saveStockTransfers(updatedTransfers);
+    setTransfers(updatedTransfers);
+
+    addAndSaveNotification(
+      'transfer',
+      `Traspaso Enviado (${folioNumber})`,
+      `Se descontaron ${transferQty} piezas de ${transferSource}. Estado: EN TRÁNSITO hacia ${transferDest}.`
+    );
+
+    addAuditLog(
+      'Administrador',
+      'Envío Traspaso Logístico',
+      'StockTransfer',
+      folioNumber,
+      transferSource === 'Bodega 1' || transferSource === 'Bodega 2' ? 'Helios' : (transferSource as Branch),
+      `Traspaso ${folioNumber}: ${transferQty} pzas de ${tire.brand} ${tire.model} salieron de ${transferSource} rumbo a ${transferDest}. En tránsito.`
+    );
+
+    setIsTransferModalOpen(false);
+    setTransferNotes('');
+    setTransferSelectedTireId('');
+    setTransferQty(2);
   };
 
-  const handleExportCSV = () => {
-    const headers = ['ID', 'Marca', 'Modelo', 'Medida', 'Rin', 'Categoría', 'Precio', 'Stock Centro', 'Stock Norte', 'Stock Frontera', 'Stock Bodega 1', 'Stock Bodega 2', 'Stock Total'];
-    const rows = filteredTires.map(t => [
-      t.id,
-      t.brand,
-      `"${t.model}"`,
-      t.size,
-      t.rim,
-      t.category || 'Nueva',
-      t.price,
-      t.branchStocks?.['Centro'] || 0,
-      t.branchStocks?.['Norte'] || 0,
-      t.branchStocks?.['Frontera'] || 0,
-      t.warehouseStocks?.['Bodega 1'] || 0,
-      t.warehouseStocks?.['Bodega 2'] || 0,
-      t.stock
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+  // Step 2: Destination confirms physical arrival (Stock finally enters destination)
+  const handleConfirmReception = (transfer: StockTransfer) => {
+    if (transfer.status !== 'EN TRÁNSITO') return;
+
+    const confirmMsg = `¿Confirmas que recibiste físicamente ${transfer.quantity} pzas de ${transfer.tireDesc} en ${transfer.toBranch}?`;
+    if (!window.confirm(confirmMsg)) return;
+
+    // Add stock to destination
+    const updatedTires = tires.map(t => {
+      if (t.id === transfer.tireId) {
+        if (transfer.toBranch === 'Bodega 1' || transfer.toBranch === 'Bodega 2') {
+          const w = { ...(t.warehouseStocks || { 'Bodega 1': 0, 'Bodega 2': 0 }) };
+          w[transfer.toBranch] = (w[transfer.toBranch] || 0) + transfer.quantity;
+          return { ...t, stock: t.stock + transfer.quantity, warehouseStocks: w };
+        } else {
+          const b = { ...t.branchStocks };
+          b[transfer.toBranch as Branch] = (b[transfer.toBranch as Branch] || 0) + transfer.quantity;
+          return { ...t, stock: t.stock + transfer.quantity, branchStocks: b };
+        }
+      }
+      return t;
+    });
+
+    saveTires(updatedTires);
+    setTires(updatedTires);
+
+    // Update transfer status to RECIBIDO
+    const updatedTransfers = transfers.map(tr => {
+      if (tr.id === transfer.id) {
+        return {
+          ...tr,
+          status: 'RECIBIDO' as TransferStatus,
+          receivedDate: new Date().toISOString(),
+          receivedUser: 'Dorian Orlando'
+        };
+      }
+      return tr;
+    });
+
+    saveStockTransfers(updatedTransfers);
+    setTransfers(updatedTransfers);
+
+    addAndSaveNotification(
+      'incoming',
+      `Recepción Confirmada (${transfer.folio})`,
+      `${transfer.quantity} piezas de ${transfer.tireDesc} ingresaron formalmente al inventario de ${transfer.toBranch}.`
+    );
+
+    addAuditLog(
+      'Administrador',
+      'Recepción Física Traspaso',
+      'StockTransfer',
+      transfer.folio,
+      transfer.toBranch === 'Bodega 1' || transfer.toBranch === 'Bodega 2' ? 'Helios' : (transfer.toBranch as Branch),
+      `Traspaso ${transfer.folio} recibido físicamente en ${transfer.toBranch}. Stock incrementado.`
+    );
+  };
+
+  // ==========================================
+  // TAB 3: PEDIDOS A PROVEEDOR EN CAMINO
+  // ==========================================
+  const [isNewSupplierOrderModal, setIsNewSupplierOrderModal] = useState(false);
+  const [newOrderSupplier, setNewOrderSupplier] = useState('TORNEL');
+  const [newOrderTireId, setNewOrderTireId] = useState('');
+  const [newOrderQty, setNewOrderQty] = useState(8);
+  const [newOrderTarget, setNewOrderTarget] = useState<LocationName>('Bodega 1');
+  const [newOrderCarrier, setNewOrderCarrier] = useState('Transportes Castores');
+  const [newOrderDays, setNewOrderDays] = useState(5);
+
+  const handleCreateSupplierOrder = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newOrderTireId) return;
+
+    const tire = tires.find(t => t.id === newOrderTireId);
+    if (!tire) return;
+
+    const targetDate = new Date();
+    targetDate.setDate(targetDate.getDate() + newOrderDays + 1); // +1 day margin for customer promise
+
+    const folio = `PED-${new Date().getFullYear()}-${String(supplierOrders.length + 101).padStart(4, '0')}`;
+    const newOrder: SupplierOrder = {
+      id: 'SO-' + Date.now(),
+      folio,
+      supplier: newOrderSupplier.toUpperCase(),
+      items: [
+        {
+          tireId: tire.id,
+          code: tire.code || tire.id,
+          measure: tire.size,
+          brand: tire.brand,
+          quantity: newOrderQty
+        }
+      ],
+      targetBranch: newOrderTarget,
+      orderDate: new Date().toISOString().split('T')[0],
+      estimatedArrival: targetDate.toISOString().split('T')[0],
+      status: 'PAGADO_EN_CAMINO',
+      carrier: newOrderCarrier,
+      registeredBy: 'Harold Anguiano'
+    };
+
+    const updated = [newOrder, ...supplierOrders];
+    saveSupplierOrders(updated);
+    setSupplierOrders(updated);
+
+    addAndSaveNotification(
+      'incoming',
+      `Orden a Proveedor Creada (${folio})`,
+      `${newOrderQty} pzas de ${tire.brand} ${tire.model} pedidas a ${newOrderSupplier}. Llegada estimada: ${newOrder.estimatedArrival}.`
+    );
+
+    addAuditLog(
+      'Administrador',
+      'Compra a Proveedor',
+      'SupplierOrder',
+      folio,
+      newOrderTarget === 'Bodega 1' || newOrderTarget === 'Bodega 2' ? 'Helios' : (newOrderTarget as Branch),
+      `Pedido a ${newOrderSupplier} folio ${folio} registrado con ${newOrderQty} llantas rumbo a ${newOrderTarget}.`
+    );
+
+    setIsNewSupplierOrderModal(false);
+  };
+
+  const handleReceiveSupplierOrder = (order: SupplierOrder) => {
+    if (order.status !== 'PAGADO_EN_CAMINO') return;
+
+    if (!window.confirm(`¿Confirmar recepción de mercancía para la orden ${order.folio}? Las piezas se sumarán a ${order.targetBranch}.`)) {
+      return;
+    }
+
+    // Add stock for each item
+    const updatedTires = tires.map(t => {
+      const match = order.items.find(item => item.tireId === t.id);
+      if (match) {
+        const qty = match.quantity;
+        if (order.targetBranch === 'Bodega 1' || order.targetBranch === 'Bodega 2') {
+          const w = { ...(t.warehouseStocks || { 'Bodega 1': 0, 'Bodega 2': 0 }) };
+          w[order.targetBranch] = (w[order.targetBranch] || 0) + qty;
+          return { ...t, stock: t.stock + qty, warehouseStocks: w };
+        } else {
+          const b = { ...t.branchStocks };
+          b[order.targetBranch as Branch] = (b[order.targetBranch as Branch] || 0) + qty;
+          return { ...t, stock: t.stock + qty, branchStocks: b };
+        }
+      }
+      return t;
+    });
+
+    saveTires(updatedTires);
+    setTires(updatedTires);
+
+    // Update order status
+    const updatedOrders = supplierOrders.map(o => {
+      if (o.id === order.id) {
+        return { ...o, status: 'RECIBIDO' as const };
+      }
+      return o;
+    });
+
+    saveSupplierOrders(updatedOrders);
+    setSupplierOrders(updatedOrders);
+
+    addAndSaveNotification('incoming', `Mercancía Proveedor Recibida`, `La orden ${order.folio} de ${order.supplier} ingresó a ${order.targetBranch}.`);
+    addAuditLog('Administrador', 'Recepción Proveedor', 'SupplierOrder', order.folio, 'Helios', `Orden ${order.folio} recibida y contabilizada.`);
+  };
+
+  // ==========================================
+  // TAB 4: AUDITORÍA INVENTARIO FÍSICO (MATCH)
+  // ==========================================
+  const [auditLocation, setAuditLocation] = useState<LocationName>('Helios');
+  const [activeAudit, setActiveAudit] = useState<PhysicalInventoryAudit | null>(null);
+  const [physicalCounts, setPhysicalCounts] = useState<Record<string, number>>({});
+
+  const handleStartAuditFreeze = () => {
+    const freezeNumber = `AUD-${new Date().getFullYear()}-${String(physicalAudits.length + 1).padStart(3, '0')}`;
+    const items = tires.map(t => {
+      let sysStock = 0;
+      if (auditLocation === 'Bodega 1' || auditLocation === 'Bodega 2') {
+        sysStock = t.warehouseStocks?.[auditLocation] || 0;
+      } else {
+        sysStock = t.branchStocks[auditLocation as Branch] || 0;
+      }
+
+      return {
+        tireId: t.id,
+        code: t.code || t.id,
+        measure: t.size,
+        brand: t.brand,
+        systemStock: sysStock,
+        countedStock: sysStock, // initialize with system count
+        difference: 0
+      };
+    });
+
+    const totalSys = items.reduce((acc, curr) => acc + curr.systemStock, 0);
+
+    const newAudit: PhysicalInventoryAudit = {
+      id: 'AUD-' + Date.now(),
+      auditNumber: freezeNumber,
+      date: new Date().toISOString().split('T')[0],
+      branch: auditLocation,
+      status: 'EN_CONTEO',
+      frozenAt: new Date().toISOString(),
+      frozenBy: 'Dorian Orlando',
+      items,
+      totalSystem: totalSys,
+      totalCounted: totalSys,
+      totalDifference: 0
+    };
+
+    setActiveAudit(newAudit);
+
+    const initCounts: Record<string, number> = {};
+    items.forEach(it => {
+      initCounts[it.tireId] = it.systemStock;
+    });
+    setPhysicalCounts(initCounts);
+
+    addAuditLog('Administrador', 'Congelado Auditoría', 'Audit', freezeNumber, 'Helios', `Inventario congelado para auditoría en ${auditLocation}`);
+  };
+
+  const handleUpdatePhysicalCount = (tireId: string, val: number) => {
+    setPhysicalCounts(prev => ({
+      ...prev,
+      [tireId]: Math.max(0, val)
+    }));
+  };
+
+  // Calculate discrepancies
+  const auditDiffAnalysis = useMemo(() => {
+    if (!activeAudit) return null;
+
+    let totalSys = 0;
+    let totalCount = 0;
+    let missingCount = 0;
+    let surplusCount = 0;
+
+    const rows = activeAudit.items.map(it => {
+      const counted = physicalCounts[it.tireId] ?? it.systemStock;
+      const diff = counted - it.systemStock;
+      totalSys += it.systemStock;
+      totalCount += counted;
+      if (diff < 0) missingCount += Math.abs(diff);
+      if (diff > 0) surplusCount += diff;
+
+      return {
+        ...it,
+        countedStock: counted,
+        difference: diff
+      };
+    });
+
+    return {
+      rows,
+      totalSys,
+      totalCount,
+      netDiff: totalCount - totalSys,
+      missingCount,
+      surplusCount
+    };
+  }, [activeAudit, physicalCounts]);
+
+  // Export audit match to CSV
+  const handleExportAuditCSV = () => {
+    if (!auditDiffAnalysis || !activeAudit) return;
+
+    let csv = `AUDITORIA FISICA MULTILLANTAS DE LA FRONTERA\n`;
+    csv += `Folio,${activeAudit.auditNumber}\n`;
+    csv += `Ubicación,${activeAudit.branch}\n`;
+    csv += `Fecha Congelado,${activeAudit.frozenAt}\n`;
+    csv += `Responsable,${activeAudit.frozenBy}\n\n`;
+    csv += `CODIGO,MARCA,MEDIDA,STOCK SISTEMA,CONTEO FISICO,DIFERENCIA,ESTADO\n`;
+
+    auditDiffAnalysis.rows.forEach(r => {
+      const status = r.difference === 0 ? 'CONCILIADO' : r.difference > 0 ? 'SOBRANTE' : 'FALTANTE';
+      csv += `"${r.code}","${r.brand}","${r.measure}",${r.systemStock},${r.countedStock},${r.difference},"${status}"\n`;
+    });
+
+    csv += `\nTOTALES,,,${auditDiffAnalysis.totalSys},${auditDiffAnalysis.totalCount},${auditDiffAnalysis.netDiff},\n`;
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `inventario_multillantas_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.href = url;
+    link.setAttribute('download', `Auditoria_${activeAudit.branch}_${activeAudit.auditNumber}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
-  const handleUpdateExchangeRate = () => {
-    const newRate = 20.30 + Math.random() * 0.40;
-    setExchangeRate(Number(newRate.toFixed(2)));
-    addAndSaveNotification('system', 'Actualización de Cambios', `Se recalculó la tasa cambiaría a $${newRate.toFixed(2)} MXN.`);
-  };
+  // Reconcile and apply physical counts to system
+  const handleApplyAuditAdjustments = () => {
+    if (!auditDiffAnalysis || !activeAudit) return;
 
-  const isAdmin = userRole === 'Administrador';
-
-  const handleOpenProductModal = (tire?: Tire) => {
-    if (tire) {
-      setEditingProduct(tire);
-      setProductForm({
-        brand: tire.brand,
-        model: tire.model,
-        category: tire.category || 'Nueva',
-        width: tire.width || 205,
-        profile: tire.profile || 55,
-        rim: tire.rim || 16,
-        price: tire.price || 0,
-        discount: tire.discount || 0,
-        image: tire.image || '',
-        isActive: tire.isActive !== false,
-        centroStock: tire.branchStocks?.['Centro'] || 0,
-        norteStock: tire.branchStocks?.['Norte'] || 0,
-        fronteraStock: tire.branchStocks?.['Frontera'] || 0,
-        bodega1Stock: tire.warehouseStocks?.['Bodega 1'] || 0,
-        bodega2Stock: tire.warehouseStocks?.['Bodega 2'] || 0
-      });
-    } else {
-      setEditingProduct(null);
-      setProductForm({
-        brand: '',
-        model: '',
-        category: 'Nueva',
-        width: 205,
-        profile: 55,
-        rim: 16,
-        price: 1500,
-        discount: 0,
-        image: '',
-        isActive: true,
-        centroStock: 4,
-        norteStock: 4,
-        fronteraStock: 4,
-        bodega1Stock: 10,
-        bodega2Stock: 10
-      });
-    }
-    setIsProductModalOpen(true);
-  };
-
-  const handleDeleteTire = (tireId: string) => {
-    if (window.confirm('¿Está seguro de eliminar este neumático permanentemente en el sistema?')) {
-      const tire = tires.find(t => t.id === tireId);
-      const updated = tires.filter(t => t.id !== tireId);
-      setTires(updated);
-      saveTires(updated);
-      
-      addAndSaveNotification(
-        'outgoing', 
-        `Neumático Eliminado`, 
-        `Se eliminó del catálogo ${tire?.brand || ''} ${tire?.model || ''}.`
-      );
-
-      addAuditLog(
-        userRole,
-        'Eliminación de Producto',
-        'Tire',
-        tireId,
-        'Frontera',
-        `Se eliminó permanentemente el neumático ${tire?.brand || ''} ${tire?.model || ''} del sistema.`
-      );
-    }
-  };
-
-  const handleToggleTireActive = (tireId: string) => {
-    const updated = tires.map(t => {
-      if (t.id === tireId) {
-        const nextState = t.isActive === false;
-        
-        addAndSaveNotification(
-          'system', 
-          nextState ? 'Producto Activado' : 'Producto Desactivado', 
-          `Se ${nextState ? 'activó' : 'desactivó'} el producto ${t.brand} ${t.model}.`
-        );
-
-        addAuditLog(
-          userRole,
-          nextState ? 'Activación de Producto' : 'Desactivación de Producto',
-          'Tire',
-          tireId,
-          'Frontera',
-          `Se cambió estatus del producto ${t.brand} ${t.model} a ${nextState ? 'Activo' : 'Inactivo'}.`
-        );
-
-        return {
-          ...t,
-          isActive: nextState
-        };
-      }
-      return t;
-    });
-    setTires(updated);
-    saveTires(updated);
-  };
-
-  const handleSaveProduct = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!productForm.brand || !productForm.model) {
-      alert('Por favor complete marca y modelo.');
+    if (!window.confirm(`¿Confirmas aplicar los conteos físicos de la auditoría ${activeAudit.auditNumber} al stock del sistema en ${activeAudit.branch}?`)) {
       return;
     }
 
-    const sizeStr = `${productForm.width}/${productForm.profile} R${productForm.rim}`;
-    const calculatedTotalStock = Number(productForm.centroStock) + Number(productForm.norteStock) + Number(productForm.fronteraStock);
-    
-    let updatedList: Tire[] = [];
-    if (editingProduct) {
-      updatedList = tires.map(t => {
-        if (t.id === editingProduct.id) {
-          return {
-            ...t,
-            brand: productForm.brand,
-            model: productForm.model,
-            width: Number(productForm.width),
-            profile: Number(productForm.profile),
-            rim: Number(productForm.rim),
-            size: sizeStr,
-            category: productForm.category || 'Nueva',
-            price: Number(productForm.price),
-            discount: productForm.discount ? Number(productForm.discount) : undefined,
-            image: productForm.image || 'https://images.unsplash.com/photo-1578844251758-2f71da64c96f?auto=format&fit=crop&q=80&w=300',
-            isActive: productForm.isActive,
-            stock: calculatedTotalStock,
-            branchStocks: {
-              Centro: Number(productForm.centroStock),
-              Norte: Number(productForm.norteStock),
-              Frontera: Number(productForm.fronteraStock)
-            },
-            warehouseStocks: {
-              'Bodega 1': Number(productForm.bodega1Stock),
-              'Bodega 2': Number(productForm.bodega2Stock)
-            }
-          };
-        }
-        return t;
-      });
-
-      addAndSaveNotification(
-        'system',
-        'Producto Guardado',
-        `Se actualizaron los datos de ${productForm.brand} ${productForm.model}.`
-      );
-
-      addAuditLog(
-        userRole,
-        'Edición de Producto',
-        'Tire',
-        editingProduct.id,
-        'Frontera',
-        `Se editaron datos del neumático ${productForm.brand} ${productForm.model}.`
-      );
-    } else {
-      const newId = 'T-' + Math.floor(1000 + Math.random() * 9000);
-      const newTire: Tire = {
-        id: newId,
-        brand: productForm.brand,
-        model: productForm.model,
-        category: productForm.category || 'Nueva',
-        width: Number(productForm.width),
-        profile: Number(productForm.profile),
-        rim: Number(productForm.rim),
-        size: sizeStr,
-        price: Number(productForm.price),
-        discount: productForm.discount ? Number(productForm.discount) : undefined,
-        image: productForm.image || 'https://images.unsplash.com/photo-1578844251758-2f71da64c96f?auto=format&fit=crop&q=80&w=300',
-        isActive: productForm.isActive,
-        stock: calculatedTotalStock,
-        branchStocks: {
-          Centro: Number(productForm.centroStock),
-          Norte: Number(productForm.norteStock),
-          Frontera: Number(productForm.fronteraStock)
-        },
-        warehouseStocks: {
-          'Bodega 1': Number(productForm.bodega1Stock),
-          'Bodega 2': Number(productForm.bodega2Stock)
-        }
-      };
-      updatedList = [newTire, ...tires];
-
-      addAndSaveNotification(
-        'incoming',
-        'Producto Creado',
-        `Nuevo neumático ${productForm.brand} ${productForm.model} agregado.`
-      );
-
-      addAuditLog(
-        userRole,
-        'Creación de Producto',
-        'Tire',
-        newId,
-        'Frontera',
-        `Se creó el nuevo neumático ${productForm.brand} ${productForm.model} en el catálogo.`
-      );
-    }
-
-    setTires(updatedList);
-    saveTires(updatedList);
-    setIsProductModalOpen(false);
-    setEditingProduct(null);
-  };
-
-  // Quick Inline stock add handler (For direct stock intake at individual level)
-  const handleDirectAdd = (tireId: string, warehouse: WarehouseName) => {
-    if (directAddQty <= 0) return;
-    
+    const loc = activeAudit.branch;
     const updatedTires = tires.map(t => {
-      if (t.id === tireId) {
-        const currentStocks = t.warehouseStocks || { 'Bodega 1': 0, 'Bodega 2': 0 };
-        const newQty = (currentStocks[warehouse] || 0) + directAddQty;
-        
-        // Update general stock as well
-        const generalStockDiff = directAddQty;
-        
-        return {
-          ...t,
-          stock: t.stock + generalStockDiff,
-          warehouseStocks: {
-            ...currentStocks,
-            [warehouse]: newQty
-          }
-        };
-      }
-      return t;
-    });
-
-    saveTires(updatedTires);
-    setTires(updatedTires);
-    
-    const matchedTire = tires.find(t => t.id === tireId);
-    if (matchedTire) {
-      addAndSaveNotification(
-        'incoming', 
-        `Entrada en ${warehouse}`, 
-        `Se dieron de alta ${directAddQty} unidades de ${matchedTire.brand} ${matchedTire.model} directamente.`
-      );
-
-      addAuditLog(
-        'Administrador',
-        'Entrada Inventario Bodega',
-        'Tire',
-        tireId,
-        'Frontera',
-        `Entrada de ${directAddQty} unidades de ${matchedTire.brand} ${matchedTire.model} en ${warehouse}.`
-      );
-    }
-
-    setEditingTireId(null);
-    setDirectAddQty(0);
-  };
-
-  // Advanced Transfer execution (handling single or multiple products)
-  const handlePerformTransfer = (e: React.FormEvent) => {
-    e.preventDefault();
-    setTransferError('');
-
-    if (transferSource === transferDest) {
-      setTransferError('El origen y destino no pueden ser el mismo.');
-      return;
-    }
-
-    // Validate cart
-    for (const item of transferCart) {
-      if (!item.tireId) {
-        setTransferError('Selecciona todos los productos antes de transferir.');
-        return;
-      }
-      if (item.quantity <= 0) {
-        setTransferError('Las cantidades de traspaso deben ser mayores a 0.');
-        return;
-      }
-
-      // Check if source has enough stock
-      const tire = tires.find(t => t.id === item.tireId);
-      if (!tire) {
-        setTransferError('Producto no encontrado.');
-        return;
-      }
-
-      let availableStock = 0;
-      if (transferSource === 'Bodega 1' || transferSource === 'Bodega 2') {
-        availableStock = (tire.warehouseStocks?.[transferSource] || 0);
-      } else {
-        availableStock = (tire.branchStocks[transferSource as Branch] || 0);
-      }
-
-      if (availableStock < item.quantity) {
-        setTransferError(`Stock insuficiente para ${tire.brand} ${tire.model}. Disponible en ${transferSource}: ${availableStock}. Solicitado: ${item.quantity}.`);
-        return;
-      }
-    }
-
-    // Execute transfer
-    const updatedTires = tires.map(t => {
-      const match = transferCart.find(item => item.tireId === t.id);
+      const match = auditDiffAnalysis.rows.find(r => r.tireId === t.id);
       if (match) {
-        const qty = match.quantity;
-        let newBranchStocks = { ...t.branchStocks };
-        let newWarehouseStocks = t.warehouseStocks ? { ...t.warehouseStocks } : { 'Bodega 1': 0, 'Bodega 2': 0 };
-
-        // Subtract from source
-        if (transferSource === 'Bodega 1' || transferSource === 'Bodega 2') {
-          newWarehouseStocks[transferSource] = (newWarehouseStocks[transferSource] || 0) - qty;
+        const newCount = match.countedStock;
+        if (loc === 'Bodega 1' || loc === 'Bodega 2') {
+          const w = { ...(t.warehouseStocks || { 'Bodega 1': 0, 'Bodega 2': 0 }) };
+          const oldW = w[loc] || 0;
+          w[loc] = newCount;
+          return { ...t, stock: t.stock + (newCount - oldW), warehouseStocks: w };
         } else {
-          newBranchStocks[transferSource as Branch] = (newBranchStocks[transferSource as Branch] || 0) - qty;
-        }
-
-        // Add to destination
-        if (transferDest === 'Bodega 1' || transferDest === 'Bodega 2') {
-          newWarehouseStocks[transferDest] = (newWarehouseStocks[transferDest] || 0) + qty;
-        } else {
-          newBranchStocks[transferDest as Branch] = (newBranchStocks[transferDest as Branch] || 0) + qty;
-        }
-
-        return {
-          ...t,
-          branchStocks: newBranchStocks,
-          warehouseStocks: newWarehouseStocks
-        };
-      }
-      return t;
-    });
-
-    saveTires(updatedTires);
-    setTires(updatedTires);
-
-    // Create notifications and audit logs
-    transferCart.forEach(item => {
-      const tire = tires.find(t => t.id === item.tireId);
-      if (tire) {
-        addAndSaveNotification(
-          'transfer',
-          'Traspaso Autorizado',
-          `Se enviaron ${item.quantity} unidades de ${tire.brand} ${tire.model} de ${transferSource} a ${transferDest}.`
-        );
-
-        addAuditLog(
-          'Administrador',
-          'Traspaso Stock',
-          'Tire',
-          item.tireId,
-          'Frontera',
-          `Traspaso logístico de ${item.quantity} piezas de ${tire.brand} ${tire.model} desde ${transferSource} hacia ${transferDest}.`
-        );
-      }
-    });
-
-    setIsTransferModalOpen(false);
-    // Reset Cart
-    setTransferCart([{ tireId: '', quantity: 1 }]);
-  };
-
-  // Perform Individual Entrada (supports all branches & bodegas)
-  const handlePerformEntrada = (e: React.FormEvent) => {
-    e.preventDefault();
-    setEntradaError('');
-
-    if (!entradaTireId) {
-      setEntradaError('Selecciona un producto para dar de alta.');
-      return;
-    }
-    if (entradaQty <= 0) {
-      setEntradaError('Ingresa una cantidad válida mayor a 0.');
-      return;
-    }
-
-    const updatedTires = tires.map(t => {
-      if (t.id === entradaTireId) {
-        if (['Centro', 'Norte', 'Frontera'].includes(entradaTarget)) {
-          const b = entradaTarget as Branch;
-          const currentStock = t.branchStocks?.[b] || 0;
-          const newBranchStocks = {
-            ...t.branchStocks,
-            [b]: currentStock + entradaQty
-          };
-          return {
-            ...t,
-            stock: t.stock + entradaQty,
-            branchStocks: newBranchStocks
-          };
-        } else {
-          const w = entradaTarget as WarehouseName;
-          const currentStocks = t.warehouseStocks || { 'Bodega 1': 0, 'Bodega 2': 0 };
-          const newWarehouseStocks = {
-            ...currentStocks,
-            [w]: (currentStocks[w] || 0) + entradaQty
-          };
-          return {
-            ...t,
-            stock: t.stock + entradaQty,
-            warehouseStocks: newWarehouseStocks
-          };
+          const b = { ...t.branchStocks };
+          const oldB = b[loc as Branch] || 0;
+          b[loc as Branch] = newCount;
+          return { ...t, stock: t.stock + (newCount - oldB), branchStocks: b };
         }
       }
       return t;
@@ -726,511 +741,512 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
     saveTires(updatedTires);
     setTires(updatedTires);
 
-    const matched = tires.find(t => t.id === entradaTireId);
-    if (matched) {
-      addAndSaveNotification(
-        'incoming',
-        `Entrada Registrada`,
-        `Ingresaron ${entradaQty} unidades de ${matched.brand} ${matched.model} en ${entradaTarget} por ${entradaReason}.`
-      );
-
-      addAuditLog(
-        'Administrador',
-        'Alta Stock Individual',
-        'Tire',
-        entradaTireId,
-        'Frontera',
-        `Ingreso individual de ${entradaQty} piezas en ${entradaTarget}. Concepto: ${entradaReason}.`
-      );
-    }
-
-    setIsMovementModalOpen(false);
-    setEntradaTireId('');
-    setEntradaQty(10);
-    setEntradaReason('Importación Directa');
-  };
-
-  // Cart manipulation for transfers
-  const handleAddTransferCartRow = () => {
-    setTransferCart([...transferCart, { tireId: '', quantity: 1 }]);
-  };
-
-  const handleRemoveTransferCartRow = (idx: number) => {
-    if (transferCart.length === 1) return;
-    setTransferCart(transferCart.filter((_, i) => i !== idx));
-  };
-
-  const handleUpdateTransferCartItem = (idx: number, field: 'tireId' | 'quantity', value: any) => {
-    const updated = [...transferCart];
-    updated[idx] = {
-      ...updated[idx],
-      [field]: value
+    const completedAudit: PhysicalInventoryAudit = {
+      ...activeAudit,
+      status: 'FINALIZADO',
+      items: auditDiffAnalysis.rows,
+      totalSystem: auditDiffAnalysis.totalSys,
+      totalCounted: auditDiffAnalysis.totalCount,
+      totalDifference: auditDiffAnalysis.netDiff
     };
-    setTransferCart(updated);
+
+    const updatedAudits = [completedAudit, ...physicalAudits.filter(a => a.id !== activeAudit.id)];
+    savePhysicalAudits(updatedAudits);
+    setPhysicalAudits(updatedAudits);
+    setActiveAudit(null);
+
+    alert(`Auditoría ${completedAudit.auditNumber} conciliada exitosamente. Se ajustó el stock real en ${loc}.`);
+    addAuditLog('Administrador', 'Ajuste Auditoría Conciliada', 'Audit', completedAudit.auditNumber, 'Helios', `Stock de ${loc} ajustado con base en auditoría física.`);
+  };
+
+  // ==========================================
+  // TAB 5: REPORTE DE VENTAS POR RANGO
+  // ==========================================
+  const [salesRange, setSalesRange] = useState<'today' | 'week' | 'month' | 'year' | 'all'>('month');
+
+  const salesReportMetrics = useMemo(() => {
+    // Aggregate data from service notes
+    const validNotes = notes.filter(n => n.status !== 'Pendiente');
+    
+    const branchSales: Record<Branch, { total: number; count: number }> = {
+      'Helios': { total: 0, count: 0 },
+      'San Andrés': { total: 0, count: 0 },
+      'Industrial': { total: 0, count: 0 },
+      'Sur Poniente': { total: 0, count: 0 },
+    };
+
+    let totalRevenue = 0;
+    let totalItemsCount = 0;
+    const brandCounts: Record<string, number> = {};
+
+    validNotes.forEach(note => {
+      const b = (note.branch as Branch) || 'Helios';
+      const noteTotal = note.total || 0;
+      totalRevenue += noteTotal;
+
+      if (branchSales[b]) {
+        branchSales[b].total += noteTotal;
+        branchSales[b].count += 1;
+      }
+
+      note.items.forEach(it => {
+        totalItemsCount += it.quantity;
+        // Try to identify brand
+        const words = it.description.split(' ');
+        const brandCandidate = words[0]?.toUpperCase() || 'GENERAL';
+        brandCounts[brandCandidate] = (brandCounts[brandCandidate] || 0) + it.quantity;
+      });
+    });
+
+    // Top brands
+    const topBrands = Object.entries(brandCounts)
+      .map(([brand, qty]) => ({ brand, qty }))
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 5);
+
+    return {
+      totalRevenue,
+      totalNotes: validNotes.length,
+      totalItemsCount,
+      averageTicket: validNotes.length > 0 ? totalRevenue / validNotes.length : 0,
+      branchSales,
+      topBrands,
+      notes: validNotes
+    };
+  }, [notes, salesRange]);
+
+  const handleExportSalesReportCSV = () => {
+    let csv = `REPORTE DE VENTAS - MULTILLANTAS DE LA FRONTERA\n`;
+    csv += `Periodo Seleccionado,${salesRange.toUpperCase()}\n`;
+    csv += `Fecha de Generacion,${new Date().toLocaleString()}\n\n`;
+    csv += `RESUMEN GENERAL\n`;
+    csv += `Total Facturado,$${salesReportMetrics.totalRevenue.toLocaleString()} MXN\n`;
+    csv += `Notas de Servicio,${salesReportMetrics.totalNotes}\n`;
+    csv += `Piezas y Servicios,${salesReportMetrics.totalItemsCount}\n`;
+    csv += `Ticket Promedio,$${salesReportMetrics.averageTicket.toFixed(2)} MXN\n\n`;
+    csv += `DESGLOSE POR SUCURSAL\n`;
+    csv += `Sucursal,Total ($ MXN),Operaciones\n`;
+    (Object.keys(salesReportMetrics.branchSales) as Branch[]).forEach(b => {
+      csv += `"${b}",$${salesReportMetrics.branchSales[b].total.toLocaleString()},${salesReportMetrics.branchSales[b].count}\n`;
+    });
+    csv += `\nDETALLE DE NOTAS\n`;
+    csv += `FOLIO,FECHA,CLIENTE,SUCURSAL,TIPO,TOTAL\n`;
+    salesReportMetrics.notes.forEach(n => {
+      csv += `"${n.folio}","${n.date}","${n.clienteNombre}","${n.branch}","${n.type}",$${n.total}\n`;
+    });
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `Reporte_Ventas_${salesRange}_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
+    <div className="space-y-8 animate-in fade-in duration-500 pb-20 font-sans">
       {/* Header Section */}
-      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-brand-border/40 pb-6">
         <div className="flex items-center gap-6">
-          <img src="https://appdesign.appdesignproyectos.com/multillantas.png" alt="Logo" className="h-12 w-auto hidden md:block" />
+          <AppLogo className="h-12 w-auto hidden md:block" />
           <div>
             <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 bg-brand-gold rounded-xl flex items-center justify-center text-black shadow-lg shadow-brand-gold/20">
+              <div className="w-10 h-10 bg-brand-blue rounded-xl flex items-center justify-center text-white shadow-lg shadow-brand-blue/20">
                 <Box size={22} />
               </div>
               <h2 className="text-3xl font-black tracking-tight text-white italic uppercase">
-                INVENTARIO <span className="text-brand-gold">MULTIBODEGA</span>
+                INVENTARIO <span className="text-brand-blue">MULTIBODEGA</span>
               </h2>
             </div>
-            <p className="text-slate-550 text-[11px] font-black uppercase tracking-[0.2em] mt-1 border-l-2 border-brand-red pl-3">
-              Administración de Stocks e Importaciones de la Frontera
+            <p className="text-slate-400 text-[11px] font-black uppercase tracking-[0.2em] mt-1 border-l-2 border-brand-blue pl-3">
+              Administración Centralizada • 4 Sucursales & 2 Bodegas • Ciudad Acuña
             </p>
           </div>
         </div>
 
-        {/* Exchange Rate & Sinc Stats Widget */}
-        <div className="flex flex-wrap items-center gap-4">
-          {/* Sinc Status */}
-          <div className="hidden sm:flex bg-[#050505] border border-brand-border rounded-2xl px-4 py-3 items-center gap-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-brand-gold animate-ping" />
+        {/* Global Summary Badge */}
+        <div className="flex items-center gap-3">
+          <div className="bg-[#050505] border border-brand-border rounded-2xl px-5 py-3 flex items-center gap-3 shadow-xl">
+            <span className="w-2.5 h-2.5 rounded-full bg-brand-blue animate-pulse" />
             <div>
-              <p className="text-[8px] font-black uppercase text-slate-500 leading-none">Canales de Bodega</p>
-              <p className="text-[10px] font-black text-brand-gold mt-1">ONLINE / SINCRONIZADO</p>
+              <p className="text-[9px] font-black uppercase text-slate-500 tracking-wider">Red de Sucursales</p>
+              <p className="text-xs font-black text-white">4 PUNTOS + 2 BODEGAS</p>
             </div>
           </div>
-
-          <div className="bg-[#050505] border border-brand-border rounded-2xl p-4 flex items-center gap-4 shadow-xl">
-            <div className="flex items-center gap-3 pr-4 border-r border-brand-border">
-              <div className="w-8 h-8 rounded-full bg-brand-gold/10 flex items-center justify-center text-brand-gold">
-                <DollarSign size={16} />
-              </div>
-              <div>
-                <p className="text-[9px] font-black uppercase text-slate-500 tracking-widest">Tasa USD/MXN</p>
-                <p className="text-lg font-black text-white">${exchangeRate.toFixed(2)}</p>
-              </div>
+          <div className="bg-[#050505] border border-brand-border rounded-2xl px-5 py-3 flex items-center gap-3 shadow-xl">
+            <Package size={16} className="text-brand-gold" />
+            <div>
+              <p className="text-[9px] font-black uppercase text-slate-500 tracking-wider">Existencia Global</p>
+              <p className="text-sm font-black text-brand-gold font-mono">
+                {tires.reduce((acc, t) => acc + t.stock, 0).toLocaleString()} pzas
+              </p>
             </div>
-            <button 
-              onClick={handleUpdateExchangeRate}
-              className="p-2 hover:bg-white/5 rounded-xl transition-all text-brand-gold group"
-              title="Recalcular Precios con Tasa"
-            >
-              <RefreshCw size={18} className="group-active:rotate-180 transition-transform duration-500" />
-            </button>
           </div>
         </div>
       </header>
 
-      {/* ACCESS CHANNELS / TABS FOR WAREHOUSES - REQUIREMENT */}
-      <div className="bg-[#030303] border-b border-brand-border/60 p-2 rounded-[2rem] flex flex-col md:flex-row gap-2 justify-between items-stretch md:items-center">
-        <div className="flex p-1 bg-[#090909] border border-brand-border/40 rounded-2xl gap-1 flex-1 md:flex-initial">
+      {/* 5 SUB-TABS NAVIGATION */}
+      <div className="bg-[#05080E] border border-brand-border/60 p-2 rounded-2xl flex flex-wrap gap-2 justify-between items-center shadow-2xl">
+        <div className="flex flex-wrap gap-1">
           <button
             type="button"
-            onClick={() => setActiveAccessTab('sucursales')}
-            className={`flex-1 py-3 px-6 rounded-xl flex items-center justify-center gap-2 transition-all text-xs font-black uppercase tracking-wider font-mono ${
-              activeAccessTab === 'sucursales'
-                ? 'bg-brand-red text-white shadow-lg shadow-brand-red/10 border border-brand-red/20'
-                : 'text-slate-500 hover:text-white hover:bg-white/5'
+            onClick={() => setMainTab('stock')}
+            className={`py-2.5 px-4 rounded-xl flex items-center gap-2 text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+              mainTab === 'stock'
+                ? 'bg-brand-blue text-white shadow-lg shadow-brand-blue/30 border border-brand-blue/30'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
             }`}
           >
-            <Truck size={14} /> Sucursales Físicas
+            <Layers size={15} /> Existencias y Catálogo
           </button>
-          
-          {isAdmin ? (
-            <>
-              <button
-                type="button"
-                onClick={() => { setActiveAccessTab('bodega1'); setEditingTireId(null); }}
-                className={`flex-1 py-3 px-6 rounded-xl flex items-center justify-center gap-2 transition-all text-xs font-black uppercase tracking-wider font-mono ${
-                  activeAccessTab === 'bodega1'
-                    ? 'bg-brand-gold text-black shadow-lg shadow-brand-gold/20'
-                    : 'text-slate-500 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <Box size={14} /> Bodega 1 <span className="bg-black/20 text-black px-1.5 py-0.5 rounded text-[9px]">Gral</span>
-              </button>
-              
-              <button
-                type="button"
-                onClick={() => { setActiveAccessTab('bodega2'); setEditingTireId(null); }}
-                className={`flex-1 py-3 px-6 rounded-xl flex items-center justify-center gap-2 transition-all text-xs font-black uppercase tracking-wider font-mono ${
-                  activeAccessTab === 'bodega2'
-                    ? 'bg-brand-gold text-black shadow-lg shadow-brand-gold/20'
-                    : 'text-slate-500 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <Layers size={14} /> Bodega 2 <span className="bg-black/20 text-black px-1.5 py-0.5 rounded text-[9px]">Imp</span>
-              </button>
-            </>
-          ) : (
-            <div className="flex items-center px-4 text-[10px] uppercase font-black tracking-widest text-[#990000] border-l border-brand-border/30">
-              🔒 Administrador controla stocks de bodegas centralizadas
-            </div>
-          )}
+
+          <button
+            type="button"
+            onClick={() => setMainTab('transfers')}
+            className={`py-2.5 px-4 rounded-xl flex items-center gap-2 text-xs font-black uppercase tracking-wider transition-all cursor-pointer relative ${
+              mainTab === 'transfers'
+                ? 'bg-brand-gold text-black shadow-lg shadow-brand-gold/30 font-black'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <ArrowRightLeft size={15} /> Traspasos en Tránsito
+            {transfers.filter(t => t.status === 'EN TRÁNSITO').length > 0 && (
+              <span className="bg-brand-red text-white text-[9px] font-black px-1.5 py-0.5 rounded-full ml-1 animate-pulse">
+                {transfers.filter(t => t.status === 'EN TRÁNSITO').length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMainTab('supplier-orders')}
+            className={`py-2.5 px-4 rounded-xl flex items-center gap-2 text-xs font-black uppercase tracking-wider transition-all cursor-pointer relative ${
+              mainTab === 'supplier-orders'
+                ? 'bg-brand-red text-white shadow-lg shadow-brand-red/30'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <Truck size={15} /> Pedidos a Proveedor en Camino
+            {supplierOrders.filter(o => o.status === 'PAGADO_EN_CAMINO').length > 0 && (
+              <span className="bg-brand-gold text-black text-[9px] font-black px-1.5 py-0.5 rounded-full ml-1">
+                {supplierOrders.filter(o => o.status === 'PAGADO_EN_CAMINO').length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMainTab('physical-audit')}
+            className={`py-2.5 px-4 rounded-xl flex items-center gap-2 text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+              mainTab === 'physical-audit'
+                ? 'bg-brand-blue text-white shadow-lg shadow-brand-blue/30 border border-brand-blue/30'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <ShieldCheck size={15} /> Auditoría Físico & Match
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMainTab('sales-report')}
+            className={`py-2.5 px-4 rounded-xl flex items-center gap-2 text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+              mainTab === 'sales-report'
+                ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <TrendingUp size={15} /> Reporte de Ventas por Rango
+          </button>
         </div>
 
-        {/* Action Controls for Admin */}
+        {/* Global Action Button */}
         {isAdmin && (
-          <div className="flex items-center gap-2 p-1">
-            <button 
-              onClick={() => handleOpenProductModal()}
-              type="button"
-              className="px-5 py-3 bg-brand-red text-white hover:bg-brand-red/90 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand-red/10 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
-              title="Crear un nuevo neumático en catálogo"
-            >
-              <Plus size={14} strokeWidth={3} /> Nuevo Neumático
-            </button>
-            <button 
+          <div className="flex items-center gap-2">
+            <button
               onClick={() => setIsTransferModalOpen(true)}
-              type="button"
-              className="px-5 py-3 bg-brand-matte border border-brand-border/80 hover:border-brand-gold hover:text-brand-gold rounded-xl text-[10px] font-black uppercase tracking-widest text-slate-400 transition-all flex items-center gap-2"
-              title="Realizar traspasos entre bodegas y sucursales"
+              className="py-2.5 px-4 bg-brand-gold text-black hover:bg-brand-gold/90 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-md transition-all flex items-center gap-2 cursor-pointer"
             >
-              <ArrowRightLeft size={14} className="text-brand-gold" /> Traspaso Logístico
-            </button>
-            <button 
-              onClick={() => setIsMovementModalOpen(true)}
-              type="button"
-              className="px-5 py-3 bg-brand-gold text-black rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand-gold/10 hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
-              title="Dar de alta de inventario individual"
-            >
-              <Plus size={14} strokeWidth={3} /> Alta Individual
+              <ArrowRightLeft size={13} strokeWidth={3} /> + Nuevo Traspaso
             </button>
           </div>
         )}
       </div>
 
-      {/* Grid container: Left is Filters / List and Right is Real-Time Log Area */}
-      <div className="grid grid-cols-1 xl:grid-cols-4 gap-8">
-        
-        {/* Left Side: Filter and main product grid */}
-        <div className="xl:col-span-3 space-y-6">
-          
-          {/* Inner Search & Filter controller */}
-          <div className="bg-brand-matte border border-brand-border rounded-3xl p-5 flex flex-col md:flex-row gap-4 items-center shadow-2xl">
-            <div className="relative flex-1 w-full">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
-              <input 
-                type="text"
-                placeholder={`Buscar neumáticos en ${activeAccessTab === 'sucursales' ? 'sucursales' : activeAccessTab === 'bodega1' ? 'Bodega 1' : 'Bodega 2'} por marca o medida...`}
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-[#000000] border border-brand-border rounded-xl pl-12 pr-4 py-3 text-sm focus:border-brand-gold transition-all text-white outline-none placeholder:text-slate-600"
-              />
-            </div>
-            
-            <div className="flex items-center gap-3 w-full md:w-auto shrink-0">
-              <div className="w-full md:w-48 relative group">
-                <Filter className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" size={14} />
-                <select 
-                  value={selectedBrand}
-                  onChange={(e) => setSelectedBrand(e.target.value)}
-                  className="w-full bg-[#000000] border border-brand-border rounded-xl pl-10 pr-8 py-2.5 text-[10px] font-black uppercase tracking-widest text-slate-300 outline-none appearance-none cursor-pointer"
-                >
-                  {brands.map(b => <option key={b} value={b}>{b}</option>)}
-                </select>
-              </div>
-
-              <div className="bg-brand-dark border border-brand-border p-1 rounded-xl flex shrink-0">
-                <button 
-                  onClick={() => setViewMode('grid')}
-                  className={`p-2.5 rounded-lg transition-all ${viewMode === 'grid' ? 'bg-brand-red text-white' : 'text-slate-500 hover:text-white'}`}
-                  title="Vista Cuadrícula"
-                >
-                  <Grid size={16} />
-                </button>
-                <button 
-                  onClick={() => setViewMode('list')}
-                  className={`p-2.5 rounded-lg transition-all ${viewMode === 'list' ? 'bg-brand-red text-white' : 'text-slate-500 hover:text-white'}`}
-                  title="Vista Lista"
-                >
-                  <List size={16} />
-                </button>
-                <button 
-                  onClick={() => setViewMode('table')}
-                  className={`p-2.5 rounded-lg transition-all flex items-center gap-1.5 ${viewMode === 'table' ? 'bg-brand-gold text-black font-black shadow-md shadow-brand-gold/20' : 'text-slate-500 hover:text-white'}`}
-                  title="Vista Tabular / Edición Rápida estilo Excel"
-                >
-                  <FileSpreadsheet size={16} />
-                  <span className="text-[10px] font-mono font-black uppercase hidden sm:inline">Excel</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Category Filter Pills */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-black uppercase text-slate-500 tracking-widest pl-1">Categoría:</span>
-            {(['Todas', 'Nueva', 'Seminueva', 'Rines'] as const).map(cat => (
+      {/* ========================================================
+          SUB-TAB 1: EXISTENCIAS Y CATÁLOGO
+      ======================================================== */}
+      {mainTab === 'stock' && (
+        <div className="space-y-6">
+          {/* Sub-channel pills (Sucursales vs Bodegas) */}
+          <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4 bg-[#0A101D] p-3 rounded-2xl border border-brand-border/40">
+            <div className="flex gap-2">
               <button
-                key={cat}
                 type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                  selectedCategory === cat
-                    ? 'bg-brand-gold text-black shadow-lg shadow-brand-gold/20'
-                    : 'bg-brand-matte border border-brand-border text-slate-400 hover:text-white hover:border-brand-gold/40'
+                onClick={() => setActiveAccessTab('sucursales')}
+                className={`py-2 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 ${
+                  activeAccessTab === 'sucursales'
+                    ? 'bg-brand-blue text-white shadow-md'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {cat === 'Todas' ? 'Todo el Catálogo' : cat === 'Nueva' ? 'Llantas Nuevas' : cat === 'Seminueva' ? 'Seminuevas/Usadas' : 'Rines'}
+                <Building2 size={14} /> 4 Sucursales Físicas
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                onClick={() => setActiveAccessTab('bodega1')}
+                className={`py-2 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 ${
+                  activeAccessTab === 'bodega1'
+                    ? 'bg-brand-gold text-black shadow-md font-black'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Box size={14} /> Bodega 1 (Central)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveAccessTab('bodega2')}
+                className={`py-2 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 ${
+                  activeAccessTab === 'bodega2'
+                    ? 'bg-brand-gold text-black shadow-md font-black'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Layers size={14} /> Bodega 2 (Importaciones)
+              </button>
+            </div>
 
-          {/* Current view disclaimer */}
-          <div className="p-4 bg-black/60 border border-brand-border/40 rounded-2xl flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-brand-gold/10 flex items-center justify-center text-brand-gold">
-                <Info size={16} />
-              </div>
-              <div>
-                <p className="text-[10px] font-black uppercase text-white">
-                  {activeAccessTab === 'sucursales' 
-                    ? 'Monitoreo General de Sucursales' 
-                    : activeAccessTab === 'bodega1' 
-                    ? 'Bodega Central de Almacenamiento 1' 
-                    : 'Bodega de Reserva e Importaciones 2'}
-                </p>
-                <p className="text-[9px] text-slate-500 uppercase tracking-wider">
-                  {activeAccessTab === 'sucursales' 
-                    ? 'Muestra las llantas distribuidas en Centro, Norte y Frontera.' 
-                    : 'Stock exclusivo para resguardo y abastecimiento principal.'}
-                </p>
+            {/* View Mode Buttons */}
+            <div className="flex items-center gap-2">
+              <div className="bg-brand-dark border border-brand-border p-1 rounded-xl flex">
+                <button
+                  onClick={() => setViewMode('table')}
+                  className={`p-2 rounded-lg transition-all ${viewMode === 'table' ? 'bg-brand-blue text-white' : 'text-slate-500 hover:text-white'}`}
+                  title="Vista Tabla ERP"
+                >
+                  <FileSpreadsheet size={15} />
+                </button>
+                <button
+                  onClick={() => setViewMode('grid')}
+                  className={`p-2 rounded-lg transition-all ${viewMode === 'grid' ? 'bg-brand-blue text-white' : 'text-slate-500 hover:text-white'}`}
+                  title="Vista Cuadrícula"
+                >
+                  <Grid size={15} />
+                </button>
+                <button
+                  onClick={() => setViewMode('list')}
+                  className={`p-2 rounded-lg transition-all ${viewMode === 'list' ? 'bg-brand-blue text-white' : 'text-slate-500 hover:text-white'}`}
+                  title="Vista Lista"
+                >
+                  <List size={15} />
+                </button>
               </div>
             </div>
-            {isAdmin && activeAccessTab !== 'sucursales' && (
-              <span className="text-[9px] bg-brand-gold/10 border border-brand-gold/20 text-brand-gold px-3 py-1 rounded-full font-mono font-black uppercase tracking-wider">
-                EDITABLE AL VUELO
-              </span>
-            )}
           </div>
 
-          {/* Tires stock layout */}
+          {/* Search & Brand Filter */}
+          <div className="flex flex-col sm:flex-row gap-3 items-center">
+            <div className="relative flex-1 w-full">
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
+              <input
+                type="text"
+                placeholder="Buscar por código, marca, modelo, o medida (ej. 185/75R14, Tornel, Sunfull)..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full bg-[#05080E] border border-brand-border rounded-xl pl-11 pr-4 py-2.5 text-xs text-white outline-none focus:border-brand-blue transition-all"
+              />
+            </div>
+            <select
+              value={selectedBrand}
+              onChange={(e) => setSelectedBrand(e.target.value)}
+              className="bg-[#05080E] border border-brand-border rounded-xl px-4 py-2.5 text-xs font-black uppercase text-slate-300 outline-none cursor-pointer"
+            >
+              {brands.map(b => <option key={b} value={b}>{b}</option>)}
+            </select>
+          </div>
+
+          {/* VIEW: TABLE ERP */}
           {viewMode === 'table' ? (
-            <div className="bg-brand-matte border border-brand-border rounded-3xl p-6 shadow-2xl space-y-4 overflow-hidden">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-brand-border/60">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 bg-brand-gold/10 rounded-xl text-brand-gold border border-brand-gold/20">
-                    <FileSpreadsheet size={20} />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-black text-white uppercase italic">
-                      Planilla de Edición Rápida <span className="text-brand-gold font-mono">Modo Excel</span>
-                    </h4>
-                    <p className="text-[10px] text-slate-500 font-mono">
-                      {filteredTires.length} productos listados • Modifica precios y existencias directamente por sucursal
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleExportCSV}
-                    className="px-4 py-2 bg-brand-dark hover:bg-white/5 border border-brand-border text-slate-300 hover:text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5"
-                    title="Descargar archivo CSV"
-                  >
-                    <Download size={13} /> Exportar CSV
-                  </button>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={handleSaveAllTableRows}
-                      className="px-5 py-2 bg-brand-gold hover:bg-brand-gold/90 text-black rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand-gold/20 transition-all flex items-center gap-1.5 active:scale-95"
-                    >
-                      <Save size={13} /> Guardar Todo
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="overflow-x-auto custom-scrollbar">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-brand-border/60 text-[9px] font-black uppercase tracking-wider text-slate-500 bg-black/40">
-                      <th className="py-3 px-3">Producto</th>
-                      <th className="py-3 px-2 text-center">Tipo</th>
-                      <th className="py-3 px-2 text-center">Medida / Rin</th>
-                      <th className="py-3 px-3 text-right min-w-[110px]">Precio ($ MXN)</th>
-                      <th className="py-3 px-2 text-center min-w-[80px] text-blue-400">Centro</th>
-                      <th className="py-3 px-2 text-center min-w-[80px] text-yellow-400">Norte</th>
-                      <th className="py-3 px-2 text-center min-w-[80px] text-red-400">Frontera</th>
-                      <th className="py-3 px-2 text-center min-w-[80px] text-amber-500">Bodega 1</th>
-                      <th className="py-3 px-2 text-center min-w-[80px] text-orange-400">Bodega 2</th>
-                      <th className="py-3 px-3 text-center font-bold text-white">Total</th>
-                      <th className="py-3 px-3 text-center">Acción</th>
+            <div className="bg-[#05080E] border border-brand-border/60 rounded-2xl overflow-hidden shadow-2xl">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#0D1524] text-slate-400 font-mono text-[9px] uppercase tracking-wider border-b border-brand-border/60">
+                    <tr>
+                      <th className="py-3 px-3">CÓDIGO</th>
+                      <th className="py-3 px-3">MARCA & MODELO</th>
+                      <th className="py-3 px-3">MEDIDA</th>
+                      <th className="py-3 px-2 text-center text-brand-gold">LOCAL</th>
+                      <th className="py-3 px-2 text-right">PRECIO ($)</th>
+                      <th className="py-3 px-2 text-center text-cyan-400">HELIOS</th>
+                      <th className="py-3 px-2 text-center text-blue-400">SAN ANDRÉS</th>
+                      <th className="py-3 px-2 text-center text-amber-400">INDUSTRIAL</th>
+                      <th className="py-3 px-2 text-center text-emerald-400">SUR PONIENTE</th>
+                      <th className="py-3 px-2 text-center text-purple-400">BODEGA 1</th>
+                      <th className="py-3 px-2 text-center text-pink-400">BODEGA 2</th>
+                      <th className="py-3 px-2 text-center font-bold text-white">TOTAL</th>
+                      <th className="py-3 px-2 text-center">ALERTA</th>
+                      {isAdmin && <th className="py-3 px-3 text-center">ACCIONES</th>}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-brand-border/30 font-sans">
-                    {filteredTires.map(tire => {
-                      const edit = tableEditableData[tire.id] || {
-                        price: tire.price || 0,
-                        centro: tire.branchStocks?.['Centro'] || 0,
-                        norte: tire.branchStocks?.['Norte'] || 0,
-                        frontera: tire.branchStocks?.['Frontera'] || 0,
-                        bodega1: tire.warehouseStocks?.['Bodega 1'] || 0,
-                        bodega2: tire.warehouseStocks?.['Bodega 2'] || 0,
-                        saved: false
+                  <tbody className="divide-y divide-brand-border/30 font-mono text-[11px]">
+                    {filteredTires.map(t => {
+                      const row = tableEditableData[t.id] || {
+                        price: t.price || 0,
+                        helios: t.branchStocks?.['Helios'] || 0,
+                        sanAndres: t.branchStocks?.['San Andrés'] || 0,
+                        industrial: t.branchStocks?.['Industrial'] || 0,
+                        surPoniente: t.branchStocks?.['Sur Poniente'] || 0,
+                        bodega1: t.warehouseStocks?.['Bodega 1'] || 0,
+                        bodega2: t.warehouseStocks?.['Bodega 2'] || 0,
                       };
-                      const rowTotal = Number(edit.centro || 0) + Number(edit.norte || 0) + Number(edit.frontera || 0) + Number(edit.bodega1 || 0) + Number(edit.bodega2 || 0);
+
+                      const totalCurrent = 
+                        (row.helios || 0) + (row.sanAndres || 0) + 
+                        (row.industrial || 0) + (row.surPoniente || 0) + 
+                        (row.bodega1 || 0) + (row.bodega2 || 0);
+
+                      const minStock = t.min || 4;
+                      const isLowStock = totalCurrent <= minStock;
 
                       return (
-                        <tr key={tire.id} className="hover:bg-white/[0.02] transition-colors">
-                          {/* Product Info */}
-                          <td className="py-2.5 px-3">
-                            <div className="flex items-center gap-3">
-                              <img 
-                                src={tire.image} 
-                                alt={tire.model} 
-                                className="w-8 h-8 object-cover rounded-lg bg-black/60 border border-brand-border/60 shrink-0" 
+                        <tr key={t.id} className="hover:bg-white/[0.02] transition-colors">
+                          <td className="py-2.5 px-3 font-black text-brand-gold">{t.code || t.id}</td>
+                          <td className="py-2.5 px-3 font-sans">
+                            <span className="font-black text-white">{t.brand}</span>
+                            <span className="text-slate-400 ml-1.5">{t.model}</span>
+                          </td>
+                          <td className="py-2.5 px-3 font-black text-white">{t.size}</td>
+                          <td className="py-2.5 px-2 text-center text-slate-400">{t.local || 'A-01'}</td>
+                          <td className="py-2.5 px-2 text-right">
+                            {isAdmin ? (
+                              <input
+                                type="number"
+                                value={row.price}
+                                onChange={(e) => handleTableCellChange(t.id, 'price', Number(e.target.value))}
+                                className="w-16 bg-black/60 border border-brand-border/60 rounded px-1.5 py-0.5 text-right text-brand-gold font-bold outline-none"
                               />
-                              <div className="min-w-0">
-                                <p className="font-black text-white text-xs truncate max-w-[150px]">{tire.brand}</p>
-                                <p className="text-[10px] text-slate-400 truncate max-w-[150px]">{tire.model}</p>
-                              </div>
-                            </div>
+                            ) : (
+                              <span className="text-brand-gold font-bold">${t.price?.toLocaleString()}</span>
+                            )}
                           </td>
 
-                          {/* Category Badge */}
+                          {/* Branch 1: Helios */}
                           <td className="py-2.5 px-2 text-center">
-                            <span className="px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider bg-white/5 border border-brand-border text-slate-300">
-                              {tire.category || 'Nueva'}
-                            </span>
+                            {isAdmin ? (
+                              <input
+                                type="number"
+                                value={row.helios}
+                                onChange={(e) => handleTableCellChange(t.id, 'helios', Number(e.target.value))}
+                                className="w-12 bg-black/60 border border-brand-border/60 rounded px-1 py-0.5 text-center text-cyan-300 font-bold outline-none"
+                              />
+                            ) : (
+                              <span className="text-cyan-300">{t.branchStocks?.['Helios'] || 0}</span>
+                            )}
                           </td>
 
-                          {/* Size & Rim */}
-                          <td className="py-2.5 px-2 text-center font-mono text-[11px] text-slate-300">
-                            {tire.size} (R{tire.rim})
-                          </td>
-
-                          {/* Price */}
-                          <td className="py-2.5 px-3 text-right">
-                            <input 
-                              type="number"
-                              disabled={!isAdmin}
-                              value={edit.price}
-                              onChange={(e) => {
-                                const val = Math.max(0, parseInt(e.target.value) || 0);
-                                setTableEditableData(prev => ({
-                                  ...prev,
-                                  [tire.id]: { ...prev[tire.id], price: val }
-                                }));
-                              }}
-                              className="w-24 bg-black/60 border border-brand-border/80 focus:border-brand-gold rounded-lg px-2 py-1 text-right text-xs text-brand-gold font-mono font-bold outline-none"
-                            />
-                          </td>
-
-                          {/* Centro Stock */}
+                          {/* Branch 2: San Andrés */}
                           <td className="py-2.5 px-2 text-center">
-                            <input 
-                              type="number"
-                              disabled={!isAdmin}
-                              value={edit.centro}
-                              onChange={(e) => {
-                                const val = Math.max(0, parseInt(e.target.value) || 0);
-                                setTableEditableData(prev => ({
-                                  ...prev,
-                                  [tire.id]: { ...prev[tire.id], centro: val }
-                                }));
-                              }}
-                              className="w-16 bg-black/60 border border-brand-border/80 focus:border-brand-gold rounded-lg px-1.5 py-1 text-center text-xs text-white font-mono font-bold outline-none"
-                            />
+                            {isAdmin ? (
+                              <input
+                                type="number"
+                                value={row.sanAndres}
+                                onChange={(e) => handleTableCellChange(t.id, 'sanAndres', Number(e.target.value))}
+                                className="w-12 bg-black/60 border border-brand-border/60 rounded px-1 py-0.5 text-center text-blue-300 font-bold outline-none"
+                              />
+                            ) : (
+                              <span className="text-blue-300">{t.branchStocks?.['San Andrés'] || 0}</span>
+                            )}
                           </td>
 
-                          {/* Norte Stock */}
+                          {/* Branch 3: Industrial */}
                           <td className="py-2.5 px-2 text-center">
-                            <input 
-                              type="number"
-                              disabled={!isAdmin}
-                              value={edit.norte}
-                              onChange={(e) => {
-                                const val = Math.max(0, parseInt(e.target.value) || 0);
-                                setTableEditableData(prev => ({
-                                  ...prev,
-                                  [tire.id]: { ...prev[tire.id], norte: val }
-                                }));
-                              }}
-                              className="w-16 bg-black/60 border border-brand-border/80 focus:border-brand-gold rounded-lg px-1.5 py-1 text-center text-xs text-white font-mono font-bold outline-none"
-                            />
+                            {isAdmin ? (
+                              <input
+                                type="number"
+                                value={row.industrial}
+                                onChange={(e) => handleTableCellChange(t.id, 'industrial', Number(e.target.value))}
+                                className="w-12 bg-black/60 border border-brand-border/60 rounded px-1 py-0.5 text-center text-amber-300 font-bold outline-none"
+                              />
+                            ) : (
+                              <span className="text-amber-300">{t.branchStocks?.['Industrial'] || 0}</span>
+                            )}
                           </td>
 
-                          {/* Frontera Stock */}
+                          {/* Branch 4: Sur Poniente */}
                           <td className="py-2.5 px-2 text-center">
-                            <input 
-                              type="number"
-                              disabled={!isAdmin}
-                              value={edit.frontera}
-                              onChange={(e) => {
-                                const val = Math.max(0, parseInt(e.target.value) || 0);
-                                setTableEditableData(prev => ({
-                                  ...prev,
-                                  [tire.id]: { ...prev[tire.id], frontera: val }
-                                }));
-                              }}
-                              className="w-16 bg-black/60 border border-brand-border/80 focus:border-brand-gold rounded-lg px-1.5 py-1 text-center text-xs text-white font-mono font-bold outline-none"
-                            />
+                            {isAdmin ? (
+                              <input
+                                type="number"
+                                value={row.surPoniente}
+                                onChange={(e) => handleTableCellChange(t.id, 'surPoniente', Number(e.target.value))}
+                                className="w-12 bg-black/60 border border-brand-border/60 rounded px-1 py-0.5 text-center text-emerald-300 font-bold outline-none"
+                              />
+                            ) : (
+                              <span className="text-emerald-300">{t.branchStocks?.['Sur Poniente'] || 0}</span>
+                            )}
                           </td>
 
                           {/* Bodega 1 */}
                           <td className="py-2.5 px-2 text-center">
-                            <input 
-                              type="number"
-                              disabled={!isAdmin}
-                              value={edit.bodega1}
-                              onChange={(e) => {
-                                const val = Math.max(0, parseInt(e.target.value) || 0);
-                                setTableEditableData(prev => ({
-                                  ...prev,
-                                  [tire.id]: { ...prev[tire.id], bodega1: val }
-                                }));
-                              }}
-                              className="w-16 bg-black/60 border border-brand-border/80 focus:border-brand-gold rounded-lg px-1.5 py-1 text-center text-xs text-white font-mono font-bold outline-none"
-                            />
+                            {isAdmin ? (
+                              <input
+                                type="number"
+                                value={row.bodega1}
+                                onChange={(e) => handleTableCellChange(t.id, 'bodega1', Number(e.target.value))}
+                                className="w-12 bg-black/60 border border-brand-border/60 rounded px-1 py-0.5 text-center text-purple-300 font-bold outline-none"
+                              />
+                            ) : (
+                              <span className="text-purple-300">{t.warehouseStocks?.['Bodega 1'] || 0}</span>
+                            )}
                           </td>
 
                           {/* Bodega 2 */}
                           <td className="py-2.5 px-2 text-center">
-                            <input 
-                              type="number"
-                              disabled={!isAdmin}
-                              value={edit.bodega2}
-                              onChange={(e) => {
-                                const val = Math.max(0, parseInt(e.target.value) || 0);
-                                setTableEditableData(prev => ({
-                                  ...prev,
-                                  [tire.id]: { ...prev[tire.id], bodega2: val }
-                                }));
-                              }}
-                              className="w-16 bg-black/60 border border-brand-border/80 focus:border-brand-gold rounded-lg px-1.5 py-1 text-center text-xs text-white font-mono font-bold outline-none"
-                            />
-                          </td>
-
-                          {/* Row Total */}
-                          <td className="py-2.5 px-3 text-center font-mono font-black text-sm text-brand-gold">
-                            {rowTotal}
-                          </td>
-
-                          {/* Action Button */}
-                          <td className="py-2.5 px-3 text-center">
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                onClick={() => handleSaveTableRow(tire.id)}
-                                className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1 mx-auto ${
-                                  edit.saved 
-                                    ? 'bg-green-500 text-black font-bold' 
-                                    : 'bg-brand-matte border border-brand-border hover:border-brand-gold text-slate-300 hover:text-white'
-                                }`}
-                              >
-                                {edit.saved ? (
-                                  <>✓ Guardado</>
-                                ) : (
-                                  <>Guardar</>
-                                )}
-                              </button>
+                            {isAdmin ? (
+                              <input
+                                type="number"
+                                value={row.bodega2}
+                                onChange={(e) => handleTableCellChange(t.id, 'bodega2', Number(e.target.value))}
+                                className="w-12 bg-black/60 border border-brand-border/60 rounded px-1 py-0.5 text-center text-pink-300 font-bold outline-none"
+                              />
+                            ) : (
+                              <span className="text-pink-300">{t.warehouseStocks?.['Bodega 2'] || 0}</span>
                             )}
                           </td>
+
+                          {/* Total Unificado */}
+                          <td className="py-2.5 px-2 text-center font-black text-white text-xs">{totalCurrent}</td>
+
+                          {/* Alerta de Stock Mínimo Individual */}
+                          <td className="py-2.5 px-2 text-center">
+                            {isLowStock ? (
+                              <span className="px-2 py-0.5 bg-brand-red/20 text-brand-red border border-brand-red/30 rounded text-[9px] font-black inline-flex items-center gap-1">
+                                <AlertTriangle size={10} /> MÍN ({minStock})
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded text-[9px] font-black">
+                                OK
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Acciones */}
+                          {isAdmin && (
+                            <td className="py-2.5 px-3 text-center">
+                              <button
+                                onClick={() => handleSaveTableRow(t.id)}
+                                className={`px-2.5 py-1 rounded text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                                  row.saved 
+                                    ? 'bg-emerald-600 text-white' 
+                                    : 'bg-brand-blue hover:bg-brand-blue/90 text-white shadow-sm'
+                                }`}
+                                title="Guardar cambios de fila"
+                              >
+                                {row.saved ? 'Guardado' : 'Guardar'}
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -1239,516 +1255,643 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
               </div>
             </div>
           ) : (
-          <div className={viewMode === 'grid' ? 
-            "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6" : 
-            "flex flex-col gap-4"
-          }>
-            <AnimatePresence mode='popLayout'>
-              {filteredTires.map((tire) => {
-                // Determine stocks based on selected view channel
+            /* CARDS OR LIST VIEW */
+            <div className={viewMode === 'grid' ? "grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-4" : "space-y-3"}>
+              {filteredTires.map(t => {
                 let displayedStock = 0;
                 if (activeAccessTab === 'sucursales') {
-                  displayedStock = tire.stock;
+                  displayedStock = 
+                    (t.branchStocks['Helios'] || 0) + (t.branchStocks['San Andrés'] || 0) + 
+                    (t.branchStocks['Industrial'] || 0) + (t.branchStocks['Sur Poniente'] || 0);
                 } else if (activeAccessTab === 'bodega1') {
-                  displayedStock = tire.warehouseStocks?.['Bodega 1'] ?? 0;
-                } else if (activeAccessTab === 'bodega2') {
-                  displayedStock = tire.warehouseStocks?.['Bodega 2'] ?? 0;
+                  displayedStock = t.warehouseStocks?.['Bodega 1'] || 0;
+                } else {
+                  displayedStock = t.warehouseStocks?.['Bodega 2'] || 0;
                 }
-                const isUnderStock = displayedStock < 4;
+
+                const minStock = t.min || 4;
 
                 return (
-                  <motion.div 
-                    key={tire.id}
-                    layout
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
-                    className={`relative overflow-hidden flex flex-col justify-between ${
-                      viewMode === 'grid' ? 
-                      "bg-[#050505] border border-brand-border/80 rounded-3xl group hover:border-brand-gold/35 transition-colors" : 
-                      "bg-[#050505] border border-brand-border/80 rounded-2xl flex-row items-center p-4 gap-6 group hover:border-brand-gold/35"
-                    }`}
-                  >
-                    
-                    {/* Visual display section */}
-                    <div className={viewMode === 'grid' ? "w-full aspect-square p-6 bg-[#010101] flex items-center justify-center relative" : "w-32 h-32 p-3 bg-[#010101] flex items-center justify-center relative"}>
-                      <img 
-                        src={tire.image} 
-                        alt={tire.model} 
-                        referrerPolicy="no-referrer"
-                        className="object-contain max-h-full max-w-full transition-transform duration-500 group-hover:scale-110"
-                      />
-                      
-                      {isUnderStock && (
-                        <div className="absolute top-4 left-4 px-2.5 py-1 bg-brand-red text-white text-[8px] font-black uppercase tracking-widest rounded-full flex items-center gap-1 shadow-lg shadow-brand-red/50 animate-pulse">
-                          <AlertTriangle size={10} strokeWidth={3} /> Stock Bajo
-                        </div>
-                      )}
-
-                      {tire.discount && (
-                        <div className="absolute top-4 right-4 px-2 py-0.5 bg-brand-gold text-black text-[9px] font-black uppercase tracking-widest rounded font-mono">
-                          -{tire.discount * 100}%
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Meta info body */}
-                    <div className="p-6 flex-1 flex flex-col justify-between">
+                  <div key={t.id} className="bg-[#05080E] border border-brand-border/60 rounded-2xl p-4 space-y-3 hover:border-brand-blue/40 transition-all">
+                    <div className="flex justify-between items-start">
                       <div>
-                        <div className="flex justify-between items-start mb-2">
-                          <div>
-                            <span className="text-[9px] font-black text-brand-gold uppercase tracking-widest">{tire.brand}</span>
-                            <h3 className="text-base font-black text-white group-hover:text-brand-gold transition-colors">{tire.model}</h3>
-                          </div>
-                          <span className="text-[10px] font-black font-mono text-slate-500 uppercase tracking-widest bg-white/5 py-1 px-2.5 rounded border border-brand-border">
-                            {tire.size}
-                          </span>
-                        </div>
-
-                        {/* Stock visual representation */}
-                        <div className="grid grid-cols-1 gap-2 mt-4">
-                          <div className={`p-3.5 rounded-2xl border relative overflow-hidden ${
-                            isUnderStock 
-                              ? 'bg-[#990000]/5 border-[#990000]/30' 
-                              : 'bg-black/60 border-brand-border'
-                          }`}>
-                            <p className="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-1">
-                              {activeAccessTab === 'sucursales' ? 'Stock Total Unificado' : `Stock en ${activeAccessTab === 'bodega1' ? 'Bodega 1' : 'Bodega 2'}`}
-                            </p>
-                            <div className="flex items-baseline justify-between">
-                              <p className={`text-2xl font-mono font-black ${isUnderStock ? 'text-brand-red' : 'text-slate-100'}`}>
-                                {displayedStock} <span className="text-[10px] font-sans font-bold text-slate-550">piezas</span>
-                              </p>
-                              <Package size={18} className="text-slate-700" />
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Branch Specific Snapshot or Warehouse details */}
-                        {activeAccessTab === 'sucursales' ? (
-                          <div className="mt-4 pt-4 border-t border-brand-border/40 space-y-1.5 text-xs">
-                            <p className="text-[8px] font-black text-slate-600 uppercase tracking-wider mb-2">Desglose Sucursales</p>
-                            {(['Centro', 'Norte', 'Frontera'] as Branch[]).map(b => {
-                              const subStock = tire.branchStocks[b] || 0;
-                              return (
-                                <div key={b} className="flex justify-between items-center px-1">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className={`w-1.5 h-1.5 rounded-full ${subStock > 8 ? 'bg-green-500' : subStock === 0 ? 'bg-brand-red animate-pulse' : 'bg-brand-gold'}`} />
-                                    <span className="text-slate-450 font-bold uppercase text-[9px]">{b}</span>
-                                  </div>
-                                  <span className="font-mono text-white font-bold text-[10px]">{subStock}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          /* Warehouse view - displays sub stocks in reference to other locations, for context */
-                          <div className="mt-4 pt-4 border-t border-brand-border/40 space-y-2">
-                            <p className="text-[8px] font-black text-slate-600 uppercase tracking-wider">Distribución Restante</p>
-                            <div className="grid grid-cols-2 gap-2 text-[9px]">
-                              {activeAccessTab === 'bodega1' ? (
-                                <>
-                                  <div className="bg-[#020202] p-1.5 rounded border border-brand-border/40 text-center">
-                                    <span className="text-slate-500 block text-[7px] uppercase font-black">Bodega 2</span>
-                                    <span className="font-mono text-brand-gold font-black text-[11px]">{tire.warehouseStocks?.['Bodega 2'] ?? 0}</span>
-                                  </div>
-                                  <div className="bg-[#020202] p-1.5 rounded border border-brand-border/40 text-center">
-                                    <span className="text-slate-500 block text-[7px] uppercase font-black">En Tiendas</span>
-                                    <span className="font-mono text-slate-300 font-bold text-[11px]">
-                                      {(Object.values(tire.branchStocks) as number[]).reduce((sum, val) => sum + val, 0)}
-                                    </span>
-                                  </div>
-                                </>
-                              ) : (
-                                <>
-                                  <div className="bg-[#020202] p-1.5 rounded border border-brand-border/40 text-center">
-                                    <span className="text-slate-500 block text-[7px] uppercase font-black">Bodega 1</span>
-                                    <span className="font-mono text-brand-gold font-black text-[11px]">{tire.warehouseStocks?.['Bodega 1'] ?? 0}</span>
-                                  </div>
-                                  <div className="bg-[#020202] p-1.5 rounded border border-brand-border/40 text-center">
-                                    <span className="text-slate-500 block text-[7px] uppercase font-black">En Tiendas</span>
-                                    <span className="font-mono text-slate-300 font-bold text-[11px]">
-                                      {(Object.values(tire.branchStocks) as number[]).reduce((sum, val) => sum + val, 0)}
-                                    </span>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        )}
+                        <span className="text-[10px] font-black text-brand-gold font-mono">#{t.code || t.id}</span>
+                        <h4 className="font-black text-white text-sm">{t.brand} {t.model}</h4>
+                        <p className="text-xs text-slate-400 font-mono font-bold">{t.size}</p>
                       </div>
-
-                      {/* INDIVIDUAL STOCK INTAKE IN-PLACE FOR ADMIN - REQUIREMENT */}
-                      {isAdmin && activeAccessTab !== 'sucursales' && (
-                        <div className="mt-4 pt-4 border-t border-brand-border/40 font-mono">
-                          {editingTireId === tire.id ? (
-                            <div className="space-y-3 bg-brand-dark/80 p-3 rounded-2xl border border-brand-gold/30">
-                              <p className="text-[8px] font-black text-brand-gold uppercase tracking-widest flex items-center gap-1.5">
-                                <Sparkles size={10} /> Ingreso de Stock Individual
-                              </p>
-                              
-                              <div className="flex gap-2 items-center">
-                                <button 
-                                  type="button"
-                                  onClick={() => setDirectAddQty(Math.max(1, directAddQty - 1))}
-                                  className="w-8 h-8 rounded bg-brand-matte border border-brand-border font-bold text-white hover:text-brand-red flex items-center justify-center text-xs"
-                                >
-                                  -
-                                </button>
-                                <input 
-                                  type="number"
-                                  value={directAddQty}
-                                  onChange={(e) => setDirectAddQty(Math.max(1, parseInt(e.target.value) || 1))}
-                                  className="w-16 bg-[#000000] border border-brand-border rounded text-center text-xs py-1.5 text-white font-bold outline-none focus:border-brand-gold"
-                                />
-                                <button 
-                                  type="button"
-                                  onClick={() => setDirectAddQty(directAddQty + 1)}
-                                  className="w-8 h-8 rounded bg-brand-matte border border-brand-border font-bold text-white hover:text-brand-gold flex items-center justify-center text-xs"
-                                >
-                                  +
-                                </button>
-                              </div>
-
-                              <div className="flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingTireId(null)}
-                                  className="flex-1 py-1.5 bg-transparent border border-brand-border rounded text-[8px] font-black uppercase text-slate-400 hover:bg-white/5 transition-all"
-                                >
-                                  Cancel
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDirectAdd(tire.id, activeAccessTab === 'bodega1' ? 'Bodega 1' : 'Bodega 2')}
-                                  className="flex-1 py-1.5 bg-brand-gold text-black rounded text-[8px] font-black uppercase hover:opacity-90 transition-all flex items-center justify-center gap-1"
-                                >
-                                  <CheckCircle2 size={10} /> Alta Ok
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => { setEditingTireId(tire.id); setDirectAddQty(10); }}
-                              className="w-full py-2.5 bg-brand-gold/10 hover:bg-brand-gold/20 text-brand-gold border border-brand-gold/25 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5"
-                            >
-                              <Plus size={14} strokeWidth={2.5} /> Alta Individual en {activeAccessTab === 'bodega1' ? 'B1' : 'B2'}
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Price & Active/Inactive badge, and Admin CRUD Actions */}
-                      <div className="mt-4 pt-4 border-t border-brand-border/40 flex flex-col gap-3">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest block font-mono">Precio Unitario</span>
-                            <span className="font-mono font-black text-white text-base">${tire.price.toLocaleString()} MXN</span>
-                          </div>
-                          <span className={`px-2.5 py-0.5 rounded-full text-[8.5px] font-black uppercase tracking-widest border ${
-                            tire.isActive !== false 
-                              ? 'bg-green-500/15 text-green-400 border-green-500/30' 
-                              : 'bg-brand-red/15 text-brand-red border-brand-red/30 animate-pulse'
-                          }`}>
-                            {tire.isActive !== false ? 'Activo' : 'Desactivado'}
-                          </span>
-                        </div>
-
-                        {isAdmin && (
-                          <div className="grid grid-cols-3 gap-1.5 pt-1.5 border-t border-brand-border/20">
-                            <button 
-                              type="button"
-                              onClick={() => handleOpenProductModal(tire)}
-                              className="py-2 bg-brand-matte border border-brand-border hover:border-brand-gold/45 text-slate-400 hover:text-brand-gold rounded-xl transition-colors flex items-center justify-center gap-1 text-[8px] uppercase font-black tracking-wider"
-                            >
-                              <Edit2 size={10} className="text-brand-gold" /> Editar
-                            </button>
-                            <button 
-                              type="button"
-                              onClick={() => handleToggleTireActive(tire.id)}
-                              className="py-2 bg-brand-matte border border-brand-border hover:border-brand-red/45 text-slate-400 hover:text-brand-red rounded-xl transition-colors flex items-center justify-center gap-1 text-[8px] uppercase font-black tracking-wider"
-                              title={tire.isActive !== false ? "Desactivar de catálogo" : "Activar en catálogo"}
-                            >
-                              {tire.isActive !== false ? (
-                                <><EyeOff size={10} className="text-brand-red" /> No Ver</>
-                              ) : (
-                                <><Eye size={10} className="text-green-400" /> Ver</>
-                              )}
-                            </button>
-                            <button 
-                              type="button"
-                              onClick={() => handleDeleteTire(tire.id)}
-                              className="py-2 bg-brand-matte border border-brand-border hover:border-brand-red text-slate-400 hover:text-brand-red hover:bg-brand-red/10 rounded-xl transition-colors flex items-center justify-center gap-1 text-[8px] uppercase font-black tracking-wider"
-                            >
-                              <Trash2 size={10} className="text-brand-red" /> Borrar
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
+                      <span className="text-sm font-black text-brand-gold font-mono">${t.price?.toLocaleString()}</span>
                     </div>
-                  </motion.div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[10px] font-mono bg-black/40 p-2 rounded-xl">
+                      <div>
+                        <span className="text-slate-500 block uppercase">Canal</span>
+                        <span className="font-bold text-white capitalize">{activeAccessTab}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block uppercase">Existencia</span>
+                        <span className={`font-black ${displayedStock <= minStock ? 'text-brand-red' : 'text-emerald-400'}`}>
+                          {displayedStock} pzas {displayedStock <= minStock && `(Mín ${minStock})`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isAdmin && (
+                      <div className="flex gap-2 pt-2 border-t border-brand-border/40">
+                        <button
+                          onClick={() => handleDirectAdd(t.id, activeAccessTab === 'sucursales' ? 'Helios' : activeAccessTab === 'bodega1' ? 'Bodega 1' : 'Bodega 2')}
+                          className="flex-1 py-1.5 bg-brand-blue/20 hover:bg-brand-blue text-brand-blue hover:text-white rounded-lg text-[9px] font-black uppercase tracking-wider transition-all"
+                        >
+                          +4 Pzas Rápido
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
-            </AnimatePresence>
-          </div>
+            </div>
           )}
         </div>
+      )}
 
-        {/* Right Side: Persistent Notifications & Audit Logs list */}
-        <div className="xl:col-span-1 space-y-6">
-          <div className="bg-brand-matte border border-brand-border rounded-[2.5rem] p-6 flex flex-col h-[650px] shadow-2xl relative overflow-hidden">
-            <div className="border-b border-brand-border pb-4 mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="p-2.5 bg-brand-red/10 rounded-xl text-brand-red border border-brand-red/20">
-                  <Bell size={18} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">Alertas & Traspasos</h3>
-                  <p className="text-[8px] text-slate-500 font-mono font-black uppercase">Notificaciones de almacén</p>
-                </div>
-              </div>
-              {notifications.length > 0 && (
-                <button
-                  onClick={clearNotifications}
-                  className="p-1.5 hover:bg-[#990000]/10 hover:text-brand-red text-slate-550 rounded-lg transition-colors"
-                  title="Limpiar todas las notificaciones"
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
-            </div>
-
-            {/* Notifications Scroller container */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar space-y-4 pr-1">
-              <AnimatePresence initial={false}>
-                {notifications.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-650">
-                    <Info size={32} strokeWidth={1.5} className="mb-2" />
-                    <p className="text-xs font-bold uppercase">Sin notificaciones</p>
-                    <p className="text-[10px] text-slate-550 mt-1">Los movimientos de traspaso logísticos y entradas de stock se desplegarán aquí.</p>
-                  </div>
-                ) : (
-                  notifications.map((n) => {
-                    let typeColor = 'sky-500';
-                    let borderAccent = 'border-l-sky-500';
-                    if (n.type === 'incoming') {
-                      typeColor = 'text-green-400';
-                      borderAccent = 'border-l-green-500';
-                    } else if (n.type === 'outgoing') {
-                      typeColor = 'text-brand-red';
-                      borderAccent = 'border-l-[#990000]';
-                    } else if (n.type === 'transfer') {
-                      typeColor = 'text-brand-gold';
-                      borderAccent = 'border-l-brand-gold';
-                    }
-
-                    return (
-                      <motion.div
-                        key={n.id}
-                        initial={{ opacity: 0, x: 20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: -20 }}
-                        className={`p-3 bg-brand-dark/50 border border-brand-border border-l-4 ${borderAccent} rounded-xl text-left space-y-1.5`}
-                      >
-                        <div className="flex justify-between items-start">
-                          <span className={`text-[9px] font-black uppercase ${typeColor} tracking-widest`}>
-                            {n.type === 'incoming' && 'Entrada'}
-                            {n.type === 'outgoing' && 'Salida'}
-                            {n.type === 'transfer' && 'Traspaso'}
-                            {n.type === 'system' && 'Ajuste'}
-                          </span>
-                          <span className="text-[9px] text-slate-550 font-mono">{n.timestamp}</span>
-                        </div>
-                        <h4 className="text-[11px] font-black text-slate-200 leading-tight uppercase font-sans">{n.title}</h4>
-                        <p className="text-[10px] text-slate-450 leading-normal">{n.message}</p>
-                      </motion.div>
-                    );
-                  })
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Bottom help banner info */}
-            <div className="mt-4 pt-4 border-t border-brand-border/45 bg-black/40 p-3 rounded-2xl">
-              <p className="text-[9px] text-slate-500 leading-normal flex gap-2">
-                <Info size={14} className="shrink-0 text-brand-gold" />
-                <span>Cualquier traspaso logístico genera un hash de auditoría y ajusta el stock total unificado automáticamente.</span>
+      {/* ========================================================
+          SUB-TAB 2: TRASPASOS EN TRÁNSITO (2-STEP FLOW)
+      ======================================================== */}
+      {mainTab === 'transfers' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-[#0A101D] p-4 rounded-2xl border border-brand-border/60">
+            <div>
+              <h3 className="text-lg font-black text-white italic uppercase flex items-center gap-2">
+                <ArrowRightLeft className="text-brand-gold" size={18} /> CONTROL DE TRASPASOS EN DOS PASOS
+              </h3>
+              <p className="text-slate-400 text-xs mt-1">
+                El stock se descuenta del origen pero <strong>no ingresa al destino</strong> hasta que el encargado confirme la recepción física de la mercancía.
               </p>
+            </div>
+            {isAdmin && (
+              <button
+                onClick={() => setIsTransferModalOpen(true)}
+                className="py-2.5 px-4 bg-brand-gold text-black rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-brand-gold/20 cursor-pointer"
+              >
+                <Plus size={14} strokeWidth={3} /> Nuevo Traspaso
+              </button>
+            )}
+          </div>
+
+          <div className="bg-[#05080E] border border-brand-border/60 rounded-2xl overflow-hidden shadow-2xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono">
+                <thead className="bg-[#0D1524] text-slate-400 text-[9px] uppercase tracking-wider border-b border-brand-border/60">
+                  <tr>
+                    <th className="py-3 px-4">FOLIO</th>
+                    <th className="py-3 px-4">PRODUCTO</th>
+                    <th className="py-3 px-3 text-center text-brand-red">ORIGEN</th>
+                    <th className="py-3 px-3 text-center text-brand-gold">DESTINO</th>
+                    <th className="py-3 px-3 text-center">CANTIDAD</th>
+                    <th className="py-3 px-3 text-center">ESTADO</th>
+                    <th className="py-3 px-4">FECHA ENVÍO</th>
+                    <th className="py-3 px-4 text-center">ACCIÓN DESTINO</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-brand-border/30 text-[11px]">
+                  {transfers.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-slate-500 font-sans">
+                        No hay traspasos registrados en el sistema.
+                      </td>
+                    </tr>
+                  ) : (
+                    transfers.map(tr => (
+                      <tr key={tr.id} className="hover:bg-white/[0.02] transition-colors">
+                        <td className="py-3 px-4 font-black text-brand-gold">{tr.folio}</td>
+                        <td className="py-3 px-4 font-sans text-white font-bold">{tr.tireDesc}</td>
+                        <td className="py-3 px-3 text-center text-slate-300 font-bold">{tr.fromBranch}</td>
+                        <td className="py-3 px-3 text-center text-brand-gold font-bold">{tr.toBranch}</td>
+                        <td className="py-3 px-3 text-center font-black text-white">{tr.quantity} pzas</td>
+                        <td className="py-3 px-3 text-center">
+                          {tr.status === 'EN TRÁNSITO' ? (
+                            <span className="px-2.5 py-1 bg-amber-500/10 text-amber-400 border border-amber-500/30 rounded-lg text-[9px] font-black inline-flex items-center gap-1 animate-pulse">
+                              <Truck size={10} /> EN TRÁNSITO
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 rounded-lg text-[9px] font-black inline-flex items-center gap-1">
+                              <CheckCircle2 size={10} /> RECIBIDO
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-400 text-[10px]">
+                          {new Date(tr.sentDate).toLocaleDateString()} {new Date(tr.sentDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </td>
+                        <td className="py-3 px-4 text-center font-sans">
+                          {tr.status === 'EN TRÁNSITO' ? (
+                            <button
+                              onClick={() => handleConfirmReception(tr)}
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-black uppercase tracking-wider shadow-md transition-all flex items-center gap-1 mx-auto cursor-pointer"
+                            >
+                              <Check size={12} strokeWidth={3} /> Confirmar Recepción Física
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-slate-500 italic">
+                              Recibido por {tr.receivedUser || 'Operador'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
+      )}
 
-      </div>
+      {/* ========================================================
+          SUB-TAB 3: PEDIDOS A PROVEEDOR EN CAMINO
+      ======================================================== */}
+      {mainTab === 'supplier-orders' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-[#0A101D] p-4 rounded-2xl border border-brand-border/60">
+            <div>
+              <h3 className="text-lg font-black text-white italic uppercase flex items-center gap-2">
+                <Truck className="text-brand-red" size={18} /> PEDIDOS A PROVEEDORES EN CAMINO
+              </h3>
+              <p className="text-slate-400 text-xs mt-1">
+                Monitoreo de embarques con fecha prometida calculada con margen de seguridad (+1 día para promesas a clientes).
+              </p>
+            </div>
+            {isAdmin && (
+              <button
+                onClick={() => setIsNewSupplierOrderModal(true)}
+                className="py-2.5 px-4 bg-brand-red text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-brand-red/20 cursor-pointer"
+              >
+                <Plus size={14} strokeWidth={3} /> Nueva Orden a Proveedor
+              </button>
+            )}
+          </div>
 
-      {/* COMPREHENSIVE BODEGA/SUCURSAL TRANSFER MODAL WITH CART / MULTIPLE PRODUCTS SUPPORT */}
-      <AnimatePresence>
-        {isTransferModalOpen && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/95 backdrop-blur-md font-sans">
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0, y: 20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.9, opacity: 0, y: 20 }}
-              className="bg-brand-matte border border-brand-border w-full max-w-2xl rounded-[2.5rem] overflow-hidden shadow-[0_0_100px_rgba(212,175,55,0.15)] flex flex-col max-h-[90vh]"
-            >
-              <div className="p-8 border-b border-brand-border flex items-center justify-between bg-black/40">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 bg-brand-gold/10 rounded-2xl text-brand-gold border border-brand-gold/20">
-                    <ArrowRightLeft size={24} />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {supplierOrders.map(order => (
+              <div key={order.id} className="bg-[#05080E] border border-brand-border/60 rounded-2xl p-5 space-y-4 hover:border-brand-red/40 transition-all">
+                <div className="flex justify-between items-start border-b border-brand-border/40 pb-3">
+                  <div>
+                    <span className="text-[10px] font-mono text-brand-gold font-black">{order.folio}</span>
+                    <h4 className="text-base font-black text-white uppercase">{order.supplier}</h4>
+                    <p className="text-xs text-slate-400 font-sans">Transporte: {order.carrier || 'Castores'}</p>
+                  </div>
+                  <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase font-mono ${
+                    order.status === 'PAGADO_EN_CAMINO'
+                      ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
+                      : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                  }`}>
+                    {order.status === 'PAGADO_EN_CAMINO' ? 'EN CAMINO' : 'RECIBIDO EN BODEGA'}
+                  </span>
+                </div>
+
+                {/* Items list */}
+                <div className="space-y-2">
+                  <p className="text-[9px] font-black text-slate-500 uppercase tracking-wider font-mono">Productos en Tránsito:</p>
+                  {order.items.map((item, idx) => (
+                    <div key={idx} className="flex justify-between items-center bg-black/40 p-2 rounded-xl text-xs font-mono">
+                      <span className="text-white font-bold">{item.brand} ({item.measure})</span>
+                      <span className="text-brand-gold font-black">{item.quantity} piezas</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-[10px] font-mono bg-[#0D1524] p-3 rounded-xl border border-brand-border/30">
+                  <div>
+                    <span className="text-slate-500 block uppercase">Destino</span>
+                    <span className="font-bold text-white">{order.targetBranch}</span>
                   </div>
                   <div>
-                    <h3 className="text-xl font-black italic uppercase text-white">
-                      Traspaso de <span className="text-brand-gold">Inventario Multibodega</span>
-                    </h3>
-                    <p className="text-[9px] text-slate-550 font-black uppercase tracking-widest font-mono">Pasar uno o varios productos entre bodegas / sucursales</p>
+                    <span className="text-slate-500 block uppercase">Llegada Prometida</span>
+                    <span className="font-bold text-brand-gold">{order.estimatedArrival} (+1d margen)</span>
                   </div>
                 </div>
-                <button 
-                  onClick={() => setIsTransferModalOpen(false)}
-                  className="p-2 text-slate-500 hover:text-white rounded-full bg-white/5 transition-colors"
+
+                {order.status === 'PAGADO_EN_CAMINO' && isAdmin && (
+                  <button
+                    onClick={() => handleReceiveSupplierOrder(order)}
+                    className="w-full py-2.5 bg-brand-blue hover:bg-brand-blue/90 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-lg shadow-brand-blue/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <CheckCircle2 size={14} /> Confirmar Llegada / Ingresar a Stock
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          SUB-TAB 4: AUDITORÍA INVENTARIO FÍSICO (MATCH)
+      ======================================================== */}
+      {mainTab === 'physical-audit' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-[#0A101D] p-4 rounded-2xl border border-brand-border/60">
+            <div>
+              <h3 className="text-lg font-black text-white italic uppercase flex items-center gap-2">
+                <ShieldCheck className="text-brand-blue" size={18} /> AUDITORÍA FÍSICA & MATCH DE CONCILIACIÓN
+              </h3>
+              <p className="text-slate-400 text-xs mt-1">
+                Congela el stock de sistema, captura el conteo real en piso y genera el reporte automático de sobrantes y faltantes (+/-).
+              </p>
+            </div>
+
+            {/* Location selector and freeze button */}
+            <div className="flex items-center gap-3">
+              <select
+                value={auditLocation}
+                onChange={(e) => setAuditLocation(e.target.value as LocationName)}
+                disabled={!!activeAudit}
+                className="bg-[#05080E] border border-brand-border rounded-xl px-4 py-2.5 text-xs font-black uppercase text-white outline-none cursor-pointer"
+              >
+                <optgroup label="Sucursales">
+                  <option value="Helios">Sucursal Helios</option>
+                  <option value="San Andrés">Sucursal San Andrés</option>
+                  <option value="Industrial">Sucursal Industrial</option>
+                  <option value="Sur Poniente">Sucursal Sur Poniente</option>
+                </optgroup>
+                <optgroup label="Bodegas">
+                  <option value="Bodega 1">Bodega 1 (Central)</option>
+                  <option value="Bodega 2">Bodega 2 (Importaciones)</option>
+                </optgroup>
+              </select>
+
+              {!activeAudit ? (
+                <button
+                  onClick={handleStartAuditFreeze}
+                  className="py-2.5 px-4 bg-brand-blue hover:bg-brand-blue/90 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-brand-blue/20 cursor-pointer"
                 >
-                  <RefreshCw className="rotate-45" size={20} />
+                  <Clock size={14} /> Iniciar Conteo / Congelar Stock
+                </button>
+              ) : (
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleExportAuditCSV}
+                    className="py-2.5 px-3 bg-brand-matte border border-brand-border hover:border-brand-gold text-brand-gold rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download size={14} /> Exportar Excel
+                  </button>
+                  <button
+                    onClick={handleApplyAuditAdjustments}
+                    className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-600/30"
+                  >
+                    <Check size={14} strokeWidth={3} /> Aplicar Ajuste
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {activeAudit && auditDiffAnalysis ? (
+            <div className="space-y-4">
+              {/* Summary KPIs */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="bg-[#05080E] border border-brand-border/60 p-4 rounded-2xl">
+                  <span className="text-[10px] text-slate-500 uppercase font-mono block">Stock Sistema</span>
+                  <span className="text-xl font-black text-white font-mono">{auditDiffAnalysis.totalSys} pzas</span>
+                </div>
+                <div className="bg-[#05080E] border border-brand-border/60 p-4 rounded-2xl">
+                  <span className="text-[10px] text-slate-500 uppercase font-mono block">Conteo Físico Real</span>
+                  <span className="text-xl font-black text-brand-gold font-mono">{auditDiffAnalysis.totalCount} pzas</span>
+                </div>
+                <div className="bg-[#05080E] border border-brand-border/60 p-4 rounded-2xl">
+                  <span className="text-[10px] text-slate-500 uppercase font-mono block">Faltantes (-)</span>
+                  <span className="text-xl font-black text-brand-red font-mono">-{auditDiffAnalysis.missingCount} pzas</span>
+                </div>
+                <div className="bg-[#05080E] border border-brand-border/60 p-4 rounded-2xl">
+                  <span className="text-[10px] text-slate-500 uppercase font-mono block">Sobrantes (+)</span>
+                  <span className="text-xl font-black text-emerald-400 font-mono">+{auditDiffAnalysis.surplusCount} pzas</span>
+                </div>
+              </div>
+
+              {/* Counting Table */}
+              <div className="bg-[#05080E] border border-brand-border/60 rounded-2xl overflow-hidden shadow-2xl">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs font-mono">
+                    <thead className="bg-[#0D1524] text-slate-400 text-[9px] uppercase tracking-wider border-b border-brand-border/60">
+                      <tr>
+                        <th className="py-3 px-4">CÓDIGO</th>
+                        <th className="py-3 px-4">PRODUCTO / MEDIDA</th>
+                        <th className="py-3 px-3 text-center">STOCK SISTEMA</th>
+                        <th className="py-3 px-3 text-center text-brand-gold">CONTEO FÍSICO</th>
+                        <th className="py-3 px-3 text-center">DIFERENCIA</th>
+                        <th className="py-3 px-4 text-center">ESTADO</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-brand-border/30 text-[11px]">
+                      {auditDiffAnalysis.rows.map(row => (
+                        <tr key={row.tireId} className="hover:bg-white/[0.02]">
+                          <td className="py-2.5 px-4 font-black text-brand-gold">{row.code}</td>
+                          <td className="py-2.5 px-4 font-sans text-white font-bold">{row.brand} ({row.measure})</td>
+                          <td className="py-2.5 px-3 text-center text-slate-300 font-bold">{row.systemStock}</td>
+                          <td className="py-2.5 px-3 text-center">
+                            <input
+                              type="number"
+                              min={0}
+                              value={row.countedStock}
+                              onChange={(e) => handleUpdatePhysicalCount(row.tireId, Number(e.target.value))}
+                              className="w-16 bg-black/60 border border-brand-border rounded px-2 py-1 text-center text-brand-gold font-black outline-none focus:border-brand-blue"
+                            />
+                          </td>
+                          <td className={`py-2.5 px-3 text-center font-black ${
+                            row.difference === 0 ? 'text-slate-400' : row.difference > 0 ? 'text-emerald-400' : 'text-brand-red'
+                          }`}>
+                            {row.difference > 0 ? `+${row.difference}` : row.difference}
+                          </td>
+                          <td className="py-2.5 px-4 text-center">
+                            {row.difference === 0 ? (
+                              <span className="text-emerald-400 font-bold text-[10px] inline-flex items-center gap-1">
+                                <Check size={12} /> Conciliado
+                              </span>
+                            ) : row.difference > 0 ? (
+                              <span className="text-blue-400 font-bold text-[10px] inline-flex items-center gap-1">
+                                <ArrowUpRight size={12} /> Sobrante
+                              </span>
+                            ) : (
+                              <span className="text-brand-red font-bold text-[10px] inline-flex items-center gap-1">
+                                <ArrowDownRight size={12} /> Faltante
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-[#05080E] border border-brand-border/60 rounded-2xl p-12 text-center text-slate-500">
+              <ShieldCheck size={48} className="mx-auto mb-3 text-slate-600" />
+              <p className="text-sm font-bold uppercase text-white">No hay ninguna auditoría activa en curso</p>
+              <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                Selecciona la sucursal o bodega deseada arriba y pulsa <strong>"Iniciar Conteo / Congelar Stock"</strong> para comenzar la verificación física.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ========================================================
+          SUB-TAB 5: REPORTE DE VENTAS POR RANGO (1-CLICK)
+      ======================================================== */}
+      {mainTab === 'sales-report' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-[#0A101D] p-4 rounded-2xl border border-brand-border/60">
+            <div>
+              <h3 className="text-lg font-black text-white italic uppercase flex items-center gap-2">
+                <TrendingUp className="text-emerald-400" size={18} /> REPORTE DE VENTAS EN 1 CLIC
+              </h3>
+              <p className="text-slate-400 text-xs mt-1">
+                Generador de reportes consolidados por rango de fechas, mes o año con desglose de sucursales y marcas.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="flex bg-[#05080E] border border-brand-border p-1 rounded-xl">
+                {(['today', 'week', 'month', 'year', 'all'] as const).map(p => (
+                  <button
+                    key={p}
+                    onClick={() => setSalesRange(p)}
+                    className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all ${
+                      salesRange === p ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {p === 'today' ? 'Hoy' : p === 'week' ? 'Semana' : p === 'month' ? 'Mes' : p === 'year' ? 'Año' : 'Todo'}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                onClick={handleExportSalesReportCSV}
+                className="py-2 px-3 bg-brand-gold text-black rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-md cursor-pointer"
+              >
+                <Download size={14} /> Exportar Reporte
+              </button>
+            </div>
+          </div>
+
+          {/* Metrics Overview */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="bg-[#05080E] border border-brand-border/60 p-5 rounded-2xl space-y-1">
+              <span className="text-[10px] font-mono uppercase text-slate-500">Ingresos Totales</span>
+              <p className="text-2xl font-black text-emerald-400 font-mono">
+                ${salesReportMetrics.totalRevenue.toLocaleString()}
+              </p>
+              <span className="text-[9px] text-slate-500 font-mono">Pesos Mexicanos (MXN)</span>
+            </div>
+
+            <div className="bg-[#05080E] border border-brand-border/60 p-5 rounded-2xl space-y-1">
+              <span className="text-[10px] font-mono uppercase text-slate-500">Notas de Servicio</span>
+              <p className="text-2xl font-black text-white font-mono">
+                {salesReportMetrics.totalNotes}
+              </p>
+              <span className="text-[9px] text-slate-500 font-mono">Operaciones cerradas</span>
+            </div>
+
+            <div className="bg-[#05080E] border border-brand-border/60 p-5 rounded-2xl space-y-1">
+              <span className="text-[10px] font-mono uppercase text-slate-500">Piezas & Servicios</span>
+              <p className="text-2xl font-black text-brand-gold font-mono">
+                {salesReportMetrics.totalItemsCount}
+              </p>
+              <span className="text-[9px] text-slate-500 font-mono">Llantas/instalaciones</span>
+            </div>
+
+            <div className="bg-[#05080E] border border-brand-border/60 p-5 rounded-2xl space-y-1">
+              <span className="text-[10px] font-mono uppercase text-slate-500">Ticket Promedio</span>
+              <p className="text-2xl font-black text-cyan-400 font-mono">
+                ${salesReportMetrics.averageTicket.toFixed(2)}
+              </p>
+              <span className="text-[9px] text-slate-500 font-mono">Por cliente atendido</span>
+            </div>
+          </div>
+
+          {/* Branch breakdown cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {(Object.keys(salesReportMetrics.branchSales) as Branch[]).map(b => (
+              <div key={b} className="bg-[#05080E] border border-brand-border/60 p-4 rounded-2xl space-y-2">
+                <span className="text-xs font-black uppercase text-brand-blue tracking-wider">{b}</span>
+                <p className="text-lg font-black text-white font-mono">
+                  ${salesReportMetrics.branchSales[b].total.toLocaleString()}
+                </p>
+                <p className="text-[10px] text-slate-400 font-mono">
+                  {salesReportMetrics.branchSales[b].count} notas de venta
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {/* Notes list */}
+          <div className="bg-[#05080E] border border-brand-border/60 rounded-2xl overflow-hidden shadow-2xl">
+            <div className="p-4 border-b border-brand-border/60 bg-[#0D1524]">
+              <h4 className="text-xs font-black uppercase text-slate-300 tracking-wider">Detalle de Operaciones en Periodo</h4>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono">
+                <thead className="bg-[#0A101D] text-slate-500 text-[9px] uppercase tracking-wider border-b border-brand-border/40">
+                  <tr>
+                    <th className="py-2.5 px-4">FOLIO</th>
+                    <th className="py-2.5 px-4">FECHA</th>
+                    <th className="py-2.5 px-4">CLIENTE</th>
+                    <th className="py-2.5 px-3">SUCURSAL</th>
+                    <th className="py-2.5 px-3">TIPO</th>
+                    <th className="py-2.5 px-4 text-right">TOTAL ($)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-brand-border/20 text-[11px]">
+                  {salesReportMetrics.notes.map(n => (
+                    <tr key={n.id} className="hover:bg-white/[0.02]">
+                      <td className="py-2.5 px-4 font-black text-brand-gold">{n.folio}</td>
+                      <td className="py-2.5 px-4 text-slate-400">{n.date}</td>
+                      <td className="py-2.5 px-4 font-sans text-white font-bold">{n.clienteNombre}</td>
+                      <td className="py-2.5 px-3 text-cyan-300 font-bold">{n.branch}</td>
+                      <td className="py-2.5 px-3 text-slate-300">{n.type}</td>
+                      <td className="py-2.5 px-4 text-right font-black text-brand-gold">${n.total.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          MODAL: NUEVO TRASPASO ENTRE SUCURSALES / BODEGAS
+      ======================================================== */}
+      <AnimatePresence>
+        {isTransferModalOpen && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/95 backdrop-blur-md">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-[#05080E] border border-brand-border w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl p-6 space-y-6"
+            >
+              <div className="flex justify-between items-center border-b border-brand-border/60 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-brand-gold/10 rounded-xl text-brand-gold">
+                    <ArrowRightLeft size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-white uppercase italic">Nuevo Traspaso Logístico</h3>
+                    <p className="text-[10px] text-slate-400 font-mono">Paso 1: Salida en Tránsito con Folio</p>
+                  </div>
+                </div>
+                <button onClick={() => setIsTransferModalOpen(false)} className="text-slate-400 hover:text-white">
+                  <X size={18} />
                 </button>
               </div>
 
-              <form onSubmit={handlePerformTransfer} className="p-8 space-y-6 overflow-y-auto custom-scrollbar flex-1">
-                
-                {transferError && (
-                  <div className="p-4 bg-brand-red/10 border border-brand-red/20 rounded-2xl flex gap-3 text-brand-red text-xs font-bold leading-normal">
-                    <AlertTriangle size={16} className="shrink-0" />
-                    <span>{transferError}</span>
-                  </div>
-                )}
+              {transferError && (
+                <div className="p-3 bg-brand-red/10 border border-brand-red/30 rounded-xl text-brand-red text-xs font-bold flex gap-2">
+                  <AlertTriangle size={14} className="shrink-0" />
+                  <span>{transferError}</span>
+                </div>
+              )}
 
-                {/* Origin / Dest selection */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-[#990000] pl-1 font-mono">Origen del Inventario</label>
-                    <select 
+              <form onSubmit={handleCreateTransfer} className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Origen</label>
+                    <select
                       value={transferSource}
-                      onChange={(e) => setTransferSource(e.target.value as any)}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-gold cursor-pointer font-black"
+                      onChange={(e) => setTransferSource(e.target.value as LocationName)}
+                      className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-brand-gold font-bold"
                     >
-                      <option value="Bodega 1">BODEGA 1 (PRINCIPAL)</option>
-                      <option value="Bodega 2">BODEGA 2 (RESERVA/IMP)</option>
-                      <option value="Centro">SUCURSAL CENTRO</option>
-                      <option value="Norte">SUCURSAL NORTE</option>
-                      <option value="Frontera">SUCURSAL FRONTERA</option>
+                      <option value="Bodega 1">Bodega 1 (Central)</option>
+                      <option value="Bodega 2">Bodega 2 (Importaciones)</option>
+                      <option value="Helios">Sucursal Helios</option>
+                      <option value="San Andrés">Sucursal San Andrés</option>
+                      <option value="Industrial">Sucursal Industrial</option>
+                      <option value="Sur Poniente">Sucursal Sur Poniente</option>
                     </select>
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-brand-gold pl-1 font-mono">Destino del Inventario</label>
-                    <select 
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase text-brand-gold font-mono">Destino</label>
+                    <select
                       value={transferDest}
-                      onChange={(e) => setTransferDest(e.target.value as any)}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-gold cursor-pointer font-black"
+                      onChange={(e) => setTransferDest(e.target.value as LocationName)}
+                      className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-brand-gold font-bold"
                     >
-                      <option value="Frontera">SUCURSAL FRONTERA</option>
-                      <option value="Centro">SUCURSAL CENTRO</option>
-                      <option value="Norte">SUCURSAL NORTE</option>
-                      <option value="Bodega 1">BODEGA 1 (PRINCIPAL)</option>
-                      <option value="Bodega 2">BODEGA 2 (RESERVA/IMP)</option>
+                      <option value="Helios">Sucursal Helios</option>
+                      <option value="San Andrés">Sucursal San Andrés</option>
+                      <option value="Industrial">Sucursal Industrial</option>
+                      <option value="Sur Poniente">Sucursal Sur Poniente</option>
+                      <option value="Bodega 1">Bodega 1 (Central)</option>
+                      <option value="Bodega 2">Bodega 2 (Importaciones)</option>
                     </select>
                   </div>
                 </div>
 
-                {/* Multiple Stock Transfer List (Multiple Items support!) */}
-                <div className="space-y-3 pt-2">
-                  <div className="flex justify-between items-center">
-                    <label className="text-[11px] font-black uppercase tracking-widest text-slate-350">Productos a Traspasar</label>
-                    <button
-                      type="button"
-                      onClick={handleAddTransferCartRow}
-                      className="px-3 py-1.5 bg-brand-gold text-black rounded-lg text-[9px] font-black uppercase tracking-wider hover:opacity-90 transition-all flex items-center gap-1"
-                    >
-                      <Plus size={12} strokeWidth={3} /> Agregar Línea
-                    </button>
-                  </div>
-
-                  <div className="space-y-3 max-h-[220px] overflow-y-auto custom-scrollbar pr-1">
-                    {transferCart.map((row, idx) => {
-                      // Lookup available quantity for row tire in the selected source
-                      const selectedTireObj = tires.find(t => t.id === row.tireId);
-                      let maxAvailable = 0;
-                      if (selectedTireObj) {
-                        if (transferSource === 'Bodega 1' || transferSource === 'Bodega 2') {
-                          maxAvailable = selectedTireObj.warehouseStocks?.[transferSource] ?? 0;
-                        } else {
-                          maxAvailable = selectedTireObj.branchStocks[transferSource as Branch] ?? 0;
-                        }
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Seleccionar Neumático</label>
+                  <select
+                    value={transferSelectedTireId}
+                    onChange={(e) => setTransferSelectedTireId(e.target.value)}
+                    className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-brand-gold font-bold"
+                  >
+                    <option value="">-- Elige un neumático --</option>
+                    {tires.map(t => {
+                      let avail = 0;
+                      if (transferSource === 'Bodega 1' || transferSource === 'Bodega 2') {
+                        avail = t.warehouseStocks?.[transferSource] || 0;
+                      } else {
+                        avail = t.branchStocks[transferSource as Branch] || 0;
                       }
-
                       return (
-                        <div key={idx} className="flex gap-3 items-center bg-black/40 border border-brand-border p-3.5 rounded-xl">
-                          <div className="flex-1">
-                            <select
-                              value={row.tireId}
-                              onChange={(e) => handleUpdateTransferCartItem(idx, 'tireId', e.target.value)}
-                              className="w-full bg-brand-dark border border-brand-border rounded-xl px-3 py-2 text-xs text-white font-black"
-                            >
-                              <option value="">-- SELECCIONA NEUMÁTICO --</option>
-                              {tires.map(t => {
-                                const currentAmt = (transferSource === 'Bodega 1' || transferSource === 'Bodega 2') 
-                                  ? (t.warehouseStocks?.[transferSource] ?? 0)
-                                  : (t.branchStocks[transferSource as Branch] ?? 0);
-                                return (
-                                  <option key={t.id} value={t.id}>
-                                    {t.brand} {t.model} ({t.size}) - [Disponibles: {currentAmt}]
-                                  </option>
-                                );
-                              })}
-                            </select>
-                          </div>
-
-                          <div className="w-24">
-                            <input
-                              type="number"
-                              min={1}
-                              max={maxAvailable > 0 ? maxAvailable : 999}
-                              value={row.quantity}
-                              onChange={(e) => handleUpdateTransferCartItem(idx, 'quantity', parseInt(e.target.value) || 1)}
-                              className="w-full bg-brand-dark border border-brand-border rounded-xl px-3 py-2 text-xs text-center text-white outline-none focus:border-brand-gold font-bold font-mono"
-                            />
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveTransferCartRow(idx)}
-                            disabled={transferCart.length === 1}
-                            className={`p-2 rounded-lg border transition-all ${
-                              transferCart.length === 1 
-                                ? 'border-brand-border/20 text-slate-700 cursor-not-allowed'
-                                : 'border-[#990000]/30 hover:bg-[#990000]/10 text-brand-red'
-                            }`}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                        <option key={t.id} value={t.id}>
+                          {t.brand} {t.model} ({t.size}) - Disponible en origen: {avail}
+                        </option>
                       );
                     })}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Cantidad a Traspasar</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={transferQty}
+                      onChange={(e) => setTransferQty(Number(e.target.value))}
+                      className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2 text-xs text-white font-black font-mono outline-none focus:border-brand-gold"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Motivo / Notas</label>
+                    <input
+                      type="text"
+                      placeholder="Ej. Resurtido de piso"
+                      value={transferNotes}
+                      onChange={(e) => setTransferNotes(e.target.value)}
+                      className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-brand-gold"
+                    />
                   </div>
                 </div>
 
-                <div className="space-y-2 text-center py-4 bg-brand-gold/5 rounded-2xl border border-brand-gold/20">
-                  <p className="text-[10px] font-black text-brand-gold uppercase tracking-[0.2em] mb-1">Confirmación de Operación Logística</p>
-                  <p className="text-slate-500 text-[10px] uppercase font-mono italic">Los stocks de origen disminuirán y los de destino aumentarán instantáneamente.</p>
+                <div className="p-3 bg-brand-gold/10 border border-brand-gold/20 rounded-xl text-[10px] font-mono text-slate-300">
+                  <p className="font-black text-brand-gold uppercase">Regla de Dos Pasos:</p>
+                  <p>Al procesar, las piezas saldrán de {transferSource} con estatus <strong>"EN TRÁNSITO"</strong>. El stock solo entrará a {transferDest} cuando se verifique físicamente su llegada.</p>
                 </div>
 
-                <div className="flex gap-4 pt-4 border-t border-brand-border/40 font-mono">
-                  <button 
+                <div className="flex gap-3 pt-2">
+                  <button
                     type="button"
                     onClick={() => setIsTransferModalOpen(false)}
-                    className="flex-1 px-6 py-4 bg-transparent border border-brand-border hover:bg-white/5 rounded-2xl text-[10px] font-bold uppercase tracking-widest text-slate-400 transition-all"
+                    className="flex-1 py-3 bg-transparent border border-brand-border rounded-xl text-xs font-black uppercase text-slate-400 hover:text-white"
                   >
-                    Cerrar
+                    Cancelar
                   </button>
-                  <button 
+                  <button
                     type="submit"
-                    className="flex-[2] px-6 py-4 bg-brand-gold hover:bg-brand-gold/90 text-black rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand-gold/20 active:scale-95 transition-all flex items-center justify-center gap-2"
+                    className="flex-1 py-3 bg-brand-gold hover:bg-brand-gold/90 text-black rounded-xl text-xs font-black uppercase tracking-wider font-mono shadow-lg shadow-brand-gold/20"
                   >
-                    <ArrowRightLeft size={14} strokeWidth={3} /> Procesar Traspaso
+                    Emitir Traspaso
                   </button>
                 </div>
               </form>
@@ -1757,72 +1900,77 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
         )}
       </AnimatePresence>
 
-      {/* FORMAL ENTRADA / INDIVIDUAL INVENTORY INTAKE MODAL FOR ADMIN */}
+      {/* ========================================================
+          MODAL: NUEVA ORDEN A PROVEEDOR
+      ======================================================== */}
       <AnimatePresence>
-        {isMovementModalOpen && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/95 backdrop-blur-md font-sans">
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0, y: 20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.9, opacity: 0, y: 20 }}
-              className="bg-brand-matte border border-brand-border w-full max-w-lg rounded-[2.5rem] overflow-hidden shadow-[0_0_100px_rgba(230,190,0,0.1)] flex flex-col"
+        {isNewSupplierOrderModal && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/95 backdrop-blur-md">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-[#05080E] border border-brand-border w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl p-6 space-y-6"
             >
-              <div className="p-8 border-b border-brand-border flex items-center justify-between bg-black/40">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 bg-brand-gold/10 rounded-2xl text-brand-gold border border-brand-gold/20">
-                    <Plus size={24} />
+              <div className="flex justify-between items-center border-b border-brand-border/60 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-brand-red/10 rounded-xl text-brand-red">
+                    <Truck size={20} />
                   </div>
                   <div>
-                    <h3 className="text-xl font-black italic uppercase text-white">
-                      Entrada de <span className="text-brand-gold">Inventario Central</span>
-                    </h3>
-                    <p className="text-[9px] text-slate-550 font-black uppercase tracking-widest font-mono">Dar de alta stock individual por concepto</p>
+                    <h3 className="text-base font-black text-white uppercase italic">Nueva Compra a Proveedor</h3>
+                    <p className="text-[10px] text-slate-400 font-mono">Registro de pedido en tránsito</p>
                   </div>
                 </div>
-                <button 
-                  onClick={() => setIsMovementModalOpen(false)}
-                  className="p-2 text-slate-500 hover:text-white rounded-full bg-white/5 transition-colors"
-                >
-                  <RefreshCw className="rotate-45" size={20} />
+                <button onClick={() => setIsNewSupplierOrderModal(false)} className="text-slate-400 hover:text-white">
+                  <X size={18} />
                 </button>
               </div>
 
-              <form onSubmit={handlePerformEntrada} className="p-8 space-y-5">
-                
-                {entradaError && (
-                  <div className="p-4 bg-brand-red/10 border border-brand-red/20 rounded-2xl text-brand-red text-xs font-bold leading-normal flex gap-3">
-                    <AlertTriangle size={16} className="shrink-0" />
-                    <span>{entradaError}</span>
+              <form onSubmit={handleCreateSupplierOrder} className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Proveedor / Marca</label>
+                    <select
+                      value={newOrderSupplier}
+                      onChange={(e) => setNewOrderSupplier(e.target.value)}
+                      className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-brand-red font-bold"
+                    >
+                      <option value="TORNEL">TORNEL</option>
+                      <option value="ROADWING">ROADWING</option>
+                      <option value="SUNFULL">SUNFULL</option>
+                      <option value="MAXIMO">MAXIMO</option>
+                      <option value="ANTARES">ANTARES</option>
+                      <option value="GOODYEAR">GOODYEAR</option>
+                    </select>
                   </div>
-                )}
 
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Destino de la Entrada</label>
-                  <select 
-                    value={entradaTarget}
-                    onChange={(e) => setEntradaTarget(e.target.value as any)}
-                    className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-gold cursor-pointer font-black"
-                  >
-                    <optgroup label="Sucursales Físicas / Fiscales" className="bg-brand-dark text-brand-gold font-bold">
-                      <option value="Centro" className="text-white">SUCURSAL CENTRO</option>
-                      <option value="Norte" className="text-white">SUCURSAL NORTE</option>
-                      <option value="Frontera" className="text-white">SUCURSAL FRONTERA</option>
-                    </optgroup>
-                    <optgroup label="Bodegas y Almacenes Centrales" className="bg-brand-dark text-slate-300 font-bold">
-                      <option value="Bodega 1" className="text-white">BODEGA 1 (ALMACÉN GENERAL)</option>
-                      <option value="Bodega 2" className="text-white">BODEGA 2 (IMPORTACIONES DIRECTAS)</option>
-                    </optgroup>
-                  </select>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Destino de Entrada</label>
+                    <select
+                      value={newOrderTarget}
+                      onChange={(e) => setNewOrderTarget(e.target.value as LocationName)}
+                      className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-brand-red font-bold"
+                    >
+                      <option value="Bodega 1">Bodega 1 (Central)</option>
+                      <option value="Bodega 2">Bodega 2 (Importaciones)</option>
+                      <option value="Helios">Sucursal Helios</option>
+                      <option value="San Andrés">Sucursal San Andrés</option>
+                      <option value="Industrial">Sucursal Industrial</option>
+                      <option value="Sur Poniente">Sucursal Sur Poniente</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Seleccionar Neumático</label>
-                  <select 
-                    value={entradaTireId}
-                    onChange={(e) => setEntradaTireId(e.target.value)}
-                    className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-gold cursor-pointer font-black"
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Producto</label>
+                  <select
+                    value={newOrderTireId}
+                    onChange={(e) => setNewOrderTireId(e.target.value)}
+                    required
+                    className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-brand-red font-bold"
                   >
-                    <option value="">-- SELECCIONAR PRODUCTO --</option>
+                    <option value="">-- Seleccionar --</option>
                     {tires.map(t => (
                       <option key={t.id} value={t.id}>
                         {t.brand} {t.model} ({t.size})
@@ -1831,50 +1979,52 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Cantidad de Ingreso</label>
-                    <input 
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Cantidad</label>
+                    <input
                       type="number"
                       min={1}
-                      value={entradaQty}
-                      onChange={(e) => setEntradaQty(parseInt(e.target.value) || 10)}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-gold font-bold font-mono text-center"
+                      value={newOrderQty}
+                      onChange={(e) => setNewOrderQty(Number(e.target.value))}
+                      className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2 text-xs text-white font-mono font-black outline-none focus:border-brand-red"
                     />
                   </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Concepto o Razon</label>
-                    <input 
-                      type="text"
-                      placeholder="Ej. Importación, Devolución o Ajuste"
-                      value={entradaReason}
-                      onChange={(e) => setEntradaReason(e.target.value)}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-gold font-bold"
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Días de Tránsito</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={newOrderDays}
+                      onChange={(e) => setNewOrderDays(Number(e.target.value))}
+                      className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2 text-xs text-white font-mono font-black outline-none focus:border-brand-red"
                     />
                   </div>
                 </div>
 
-                <div className="bg-brand-red/5 p-4 rounded-2xl border border-[#990000]/25">
-                  <p className="text-[9px] font-black text-brand-red uppercase tracking-wider mb-1 flex items-center gap-1.5 justify-center">
-                    <Info size={12} /> Alta de Inventario Oficial
-                  </p>
-                  <p className="text-slate-550 text-[10px] uppercase font-mono italic text-center">Registrará una entrada en la base de datos de {entradaTarget} para abastecer las tiendas.</p>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black uppercase text-slate-400 font-mono">Paquetería / Flete</label>
+                  <input
+                    type="text"
+                    value={newOrderCarrier}
+                    onChange={(e) => setNewOrderCarrier(e.target.value)}
+                    className="w-full bg-black/60 border border-brand-border rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-brand-red"
+                  />
                 </div>
 
-                <div className="flex gap-4 pt-4 border-t border-brand-border/40 font-mono">
-                  <button 
+                <div className="flex gap-3 pt-2">
+                  <button
                     type="button"
-                    onClick={() => setIsMovementModalOpen(false)}
-                    className="flex-1 px-6 py-4 bg-transparent border border-brand-border hover:bg-white/5 rounded-2xl text-[10px] font-bold uppercase tracking-widest text-slate-400 transition-all font-bold"
+                    onClick={() => setIsNewSupplierOrderModal(false)}
+                    className="flex-1 py-3 bg-transparent border border-brand-border rounded-xl text-xs font-black uppercase text-slate-400"
                   >
-                    Salir
+                    Cancelar
                   </button>
-                  <button 
+                  <button
                     type="submit"
-                    className="flex-[2] px-6 py-4 bg-brand-gold hover:bg-brand-gold/90 text-black rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand-gold/20 active:scale-95 transition-all text-center"
+                    className="flex-1 py-3 bg-brand-red hover:bg-brand-red/90 text-white rounded-xl text-xs font-black uppercase tracking-wider font-mono shadow-lg shadow-brand-red/20"
                   >
-                    Confirmar Alta
+                    Registrar Pedido
                   </button>
                 </div>
               </form>
@@ -1882,289 +2032,6 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
           </div>
         )}
       </AnimatePresence>
-
-      {/* PRODUCT CREATION / EDITING WIZARD MODAL */}
-      <AnimatePresence>
-        {isProductModalOpen && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/95 backdrop-blur-md font-sans">
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0, y: 20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.9, opacity: 0, y: 20 }}
-              className="bg-brand-matte border border-brand-border w-full max-w-2xl rounded-[2.5rem] overflow-hidden shadow-[0_0_100px_rgba(153,0,0,0.15)] flex flex-col max-h-[90vh]"
-            >
-              <div className="p-8 border-b border-brand-border flex items-center justify-between bg-black/40">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 bg-brand-red/10 rounded-2xl text-brand-red border border-brand-red/20">
-                    <Package size={24} />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-black italic uppercase text-white">
-                      {editingProduct ? 'Editar' : 'Nuevo'} <span className="text-brand-red">Producto en Catálogo</span>
-                    </h3>
-                    <p className="text-[9px] text-slate-500 font-black uppercase tracking-widest font-mono">Control operativo del catálogo general de neumáticos</p>
-                  </div>
-                </div>
-                <button 
-                  type="button"
-                  onClick={() => setIsProductModalOpen(false)}
-                  className="w-10 h-10 bg-brand-dark hover:bg-white/5 rounded-full flex items-center justify-center transition-colors border border-brand-border text-slate-400"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveProduct} className="p-8 space-y-6 overflow-y-auto flex-1">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Marca</label>
-                    <input 
-                      type="text"
-                      required
-                      placeholder="Ej. Michelin, Bridgestone"
-                      value={productForm.brand}
-                      onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-red font-bold"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Modelo</label>
-                    <input 
-                      type="text"
-                      required
-                      placeholder="Ej. Pilot Sport 4, Alenza"
-                      value={productForm.model}
-                      onChange={(e) => setProductForm({ ...productForm, model: e.target.value })}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-red font-bold"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Categoría</label>
-                    <select
-                      value={productForm.category || 'Nueva'}
-                      onChange={(e) => setProductForm({ ...productForm, category: e.target.value as TireCategory })}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-red font-bold cursor-pointer"
-                    >
-                      <option value="Nueva">Llanta Nueva</option>
-                      <option value="Seminueva">Llanta Seminueva / Usada</option>
-                      <option value="Rines">Rin / Rines</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Ancho (ej. 225)</label>
-                    <input 
-                      type="number"
-                      required
-                      value={productForm.width}
-                      onChange={(e) => setProductForm({ ...productForm, width: parseInt(e.target.value) || 0 })}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-red font-bold font-mono text-center"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Perfil (ej. 45)</label>
-                    <input 
-                      type="number"
-                      required
-                      value={productForm.profile}
-                      onChange={(e) => setProductForm({ ...productForm, profile: parseInt(e.target.value) || 0 })}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-red font-bold font-mono text-center"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Rin / Diámetro (ej. 17)</label>
-                    <input 
-                      type="number"
-                      required
-                      value={productForm.rim}
-                      onChange={(e) => setProductForm({ ...productForm, rim: parseInt(e.target.value) || 0 })}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-red font-bold font-mono text-center"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Precio Unitario ($ MXN)</label>
-                    <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold">$</span>
-                      <input 
-                        type="number"
-                        required
-                        value={productForm.price || ''}
-                        onChange={(e) => setProductForm({ ...productForm, price: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-brand-dark border border-brand-border rounded-xl pl-8 pr-4 py-3 text-xs text-white outline-none focus:border-brand-red font-bold font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1">Descuento Real % (0 a 0.99)</label>
-                    <input 
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      max="0.99"
-                      placeholder="Ej. 0.10 para 10%"
-                      value={productForm.discount || ''}
-                      onChange={(e) => setProductForm({ ...productForm, discount: parseFloat(e.target.value) || 0 })}
-                      className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-brand-red font-bold font-mono"
-                    />
-                  </div>
-                </div>
-
-                {/* Image upload with local disk file picker & preview */}
-                <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 pl-1 flex items-center justify-between">
-                    <span>Fotografía del Producto</span>
-                    <span className="text-[9px] text-brand-gold font-normal">Carga archivo local o pega URL</span>
-                  </label>
-                  
-                  <div className="flex flex-col sm:flex-row gap-3 items-center">
-                    <div className="w-16 h-16 rounded-2xl bg-black/60 border border-brand-border flex items-center justify-center overflow-hidden shrink-0 relative">
-                      {productForm.image ? (
-                        <img src={productForm.image} alt="Preview" className="w-full h-full object-cover" />
-                      ) : (
-                        <ImageIcon size={22} className="text-slate-600" />
-                      )}
-                    </div>
-
-                    <div className="flex-1 w-full space-y-2">
-                      <label className="flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-dark hover:bg-white/5 border border-dashed border-brand-gold/40 hover:border-brand-gold rounded-xl cursor-pointer text-xs font-bold text-brand-gold transition-all">
-                        <Upload size={14} /> Seleccionar archivo de imagen del equipo
-                        <input 
-                          type="file" 
-                          accept="image/*" 
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              if (file.size > 5 * 1024 * 1024) {
-                                alert('El archivo no debe exceder los 5MB.');
-                                return;
-                              }
-                              const reader = new FileReader();
-                              reader.onload = (evt) => {
-                                if (evt.target?.result) {
-                                  setProductForm(prev => ({ ...prev, image: evt.target!.result as string }));
-                                }
-                              };
-                              reader.readAsDataURL(file);
-                            }
-                          }}
-                          className="hidden" 
-                        />
-                      </label>
-                      <input 
-                        type="text"
-                        placeholder="O ingresa un enlace / URL de imagen..."
-                        value={productForm.image}
-                        onChange={(e) => setProductForm({ ...productForm, image: e.target.value })}
-                        className="w-full bg-brand-dark border border-brand-border rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-brand-red font-mono"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-4 pt-4 border-t border-brand-border/40">
-                  <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-200">Distribución Inicial de Stock Físico</h4>
-                  
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="bg-black/40 border border-brand-border p-3.5 rounded-2xl">
-                      <label className="text-[8px] font-black uppercase tracking-widest text-slate-500 block mb-1 font-mono">Centro</label>
-                      <input 
-                        type="number"
-                        value={productForm.centroStock}
-                        onChange={(e) => setProductForm({ ...productForm, centroStock: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-brand-dark border border-brand-border rounded-lg text-center py-1.5 text-xs text-white font-mono font-bold"
-                      />
-                    </div>
-                    <div className="bg-black/40 border border-brand-border p-3.5 rounded-2xl">
-                      <label className="text-[8px] font-black uppercase tracking-widest text-slate-500 block mb-1 font-mono">Norte</label>
-                      <input 
-                        type="number"
-                        value={productForm.norteStock}
-                        onChange={(e) => setProductForm({ ...productForm, norteStock: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-brand-dark border border-brand-border rounded-lg text-center py-1.5 text-xs text-white font-mono font-bold"
-                      />
-                    </div>
-                    <div className="bg-black/40 border border-brand-border p-3.5 rounded-2xl">
-                      <label className="text-[8px] font-black uppercase tracking-widest text-slate-500 block mb-1 font-mono">Frontera</label>
-                      <input 
-                        type="number"
-                        value={productForm.fronteraStock}
-                        onChange={(e) => setProductForm({ ...productForm, fronteraStock: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-brand-dark border border-brand-border rounded-lg text-center py-1.5 text-xs text-white font-mono font-bold"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 mt-2">
-                    <div className="bg-black/40 border border-brand-border p-3.5 rounded-2xl">
-                      <label className="text-[8px] font-black uppercase tracking-widest text-slate-500 block mb-1 font-mono">Bodega 1 (Central)</label>
-                      <input 
-                        type="number"
-                        value={productForm.bodega1Stock}
-                        onChange={(e) => setProductForm({ ...productForm, bodega1Stock: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-brand-dark border border-brand-border rounded-lg text-center py-1.5 text-xs text-white font-mono font-bold"
-                      />
-                    </div>
-                    <div className="bg-black/40 border border-brand-border p-3.5 rounded-2xl">
-                      <label className="text-[8px] font-black uppercase tracking-widest text-slate-400 block mb-1 font-mono">Bodega 2 (Frontera)</label>
-                      <input 
-                        type="number"
-                        value={productForm.bodega2Stock}
-                        onChange={(e) => setProductForm({ ...productForm, bodega2Stock: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-brand-dark border border-brand-border rounded-lg text-center py-1.5 text-xs text-white font-mono font-bold"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between p-4 bg-[#110000]/10 border border-[#990000]/20 rounded-2xl">
-                  <div className="flex flex-col">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-brand-red font-mono">Estatus de Visibilidad</span>
-                    <span className="text-slate-500 text-[8px] font-mono uppercase">Controla si el producto se muestra en la tienda online</span>
-                  </div>
-                  <button 
-                    type="button"
-                    onClick={() => setProductForm({ ...productForm, isActive: !productForm.isActive })}
-                    className={`px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all ${
-                      productForm.isActive 
-                        ? 'bg-green-500/10 text-green-400 border border-green-500/25' 
-                        : 'bg-brand-red/10 text-brand-red border border-brand-red/25 animate-pulse'
-                    }`}
-                  >
-                    {productForm.isActive ? '👁️ Visible (Activo)' : '👁️‍Cerrado (Desactivado)'}
-                  </button>
-                </div>
-
-                <div className="flex gap-4 pt-4 border-t border-brand-border/40 font-mono">
-                  <button 
-                    type="button"
-                    onClick={() => setIsProductModalOpen(false)}
-                    className="flex-1 px-6 py-4 bg-transparent border border-brand-border hover:bg-white/5 rounded-2xl text-[10px] font-bold uppercase tracking-widest text-slate-400 transition-all font-mono"
-                  >
-                    Salir
-                  </button>
-                  <button 
-                    type="submit"
-                    className="flex-[2] px-6 py-4 bg-brand-red text-white hover:bg-brand-red/90 rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand-red/20 active:scale-95 transition-all text-center font-mono"
-                  >
-                    Guardar Neumático
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
     </div>
   );
 };

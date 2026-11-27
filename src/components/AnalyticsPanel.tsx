@@ -36,6 +36,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { AppLogo } from './AppLogo';
 import { 
   Branch, 
   FinanceMovement, 
@@ -70,9 +71,10 @@ export const AnalyticsPanel: React.FC = () => {
 
   // Chart Data Preparation
   const salesByBranch = useMemo(() => [
-    { name: 'Centro', sales: 452000, color: '#D4AF37' },
-    { name: 'Norte', sales: 385000, color: '#3b82f6' },
-    { name: 'Frontera', sales: 512000, color: '#ef4444' },
+    { name: 'Helios', sales: 520000, color: '#0091DA' },
+    { name: 'San Andrés', sales: 430000, color: '#D4AF37' },
+    { name: 'Industrial', sales: 485000, color: '#ef4444' },
+    { name: 'Sur Poniente', sales: 395000, color: '#10b981' },
   ].filter(b => selectedBranch === 'Todas' || b.name === selectedBranch), [selectedBranch]);
 
   const starProducts = useMemo(() => [
@@ -93,19 +95,20 @@ export const AnalyticsPanel: React.FC = () => {
   ], []);
 
   const branchDistribution = useMemo(() => [
-    { name: 'Centro', value: 35 },
-    { name: 'Norte', value: 25 },
-    { name: 'Frontera', value: 40 },
+    { name: 'Helios', value: 32 },
+    { name: 'San Andrés', value: 24 },
+    { name: 'Industrial', value: 26 },
+    { name: 'Sur Poniente', value: 18 },
   ], []);
 
-  const COLORS = ['#D4AF37', '#3b82f6', '#ef4444'];
+  const COLORS = ['#0091DA', '#D4AF37', '#ef4444', '#10b981'];
 
   return (
     <div className="space-y-8 animate-in fade-in duration-700 pb-20">
       {/* Header */}
       <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
         <div className="flex items-center gap-6">
-          <img src="https://appdesign.appdesignproyectos.com/multillantas.png" alt="Logo" className="h-12 w-auto" />
+          <AppLogo className="h-10 w-auto" />
           <div>
             <div className="flex items-center gap-3 mb-2">
               <div className="w-10 h-10 bg-brand-gold rounded-xl flex items-center justify-center text-black shadow-lg shadow-brand-gold/20">

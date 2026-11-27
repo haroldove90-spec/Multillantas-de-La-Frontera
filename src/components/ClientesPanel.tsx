@@ -45,7 +45,7 @@ export const ClientesPanel: React.FC<ClientesPanelProps> = () => {
     telefono: '',
     direccion: '',
     placa_vehiculo: '',
-    sucursal_registro_id: 'Centro' as Branch,
+    sucursal_registro_id: 'Helios' as Branch,
     isActive: true
   });
 
@@ -135,7 +135,7 @@ export const ClientesPanel: React.FC<ClientesPanelProps> = () => {
         telefono: '',
         direccion: '',
         placa_vehiculo: '',
-        sucursal_registro_id: 'Centro',
+        sucursal_registro_id: 'Helios',
         isActive: true
       });
     }
@@ -263,8 +263,9 @@ export const ClientesPanel: React.FC<ClientesPanelProps> = () => {
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
                         <div className={`w-1.5 h-1.5 rounded-full ${
-                          cliente.sucursal_registro_id === 'Centro' ? 'bg-brand-red' : 
-                          cliente.sucursal_registro_id === 'Norte' ? 'bg-brand-blue' : 'bg-brand-gold'
+                          cliente.sucursal_registro_id === 'Helios' ? 'bg-brand-red' : 
+                          cliente.sucursal_registro_id === 'San Andrés' ? 'bg-brand-blue' :
+                          cliente.sucursal_registro_id === 'Industrial' ? 'bg-brand-gold' : 'bg-emerald-400'
                         }`} />
                         <span className="text-[10px] font-black uppercase tracking-widest text-slate-300">
                           {cliente.sucursal_registro_id}
@@ -414,9 +415,10 @@ export const ClientesPanel: React.FC<ClientesPanelProps> = () => {
                       onChange={(e) => setFormData({...formData, sucursal_registro_id: e.target.value as Branch})}
                       className="w-full bg-brand-dark border border-brand-border rounded-xl px-4 py-3 text-sm focus:border-brand-red transition-all text-white outline-none"
                     >
-                      <option value="Centro">CENTRO</option>
-                      <option value="Norte">NORTE</option>
-                      <option value="Frontera">FRONTERA</option>
+                      <option value="Helios">Suc. Helios</option>
+                      <option value="San Andrés">Suc. San Andrés</option>
+                      <option value="Industrial">Suc. Industrial</option>
+                      <option value="Sur Poniente">Suc. Sur Poniente</option>
                     </select>
                   </div>
 
