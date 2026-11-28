@@ -7,7 +7,9 @@ import {
   AlertTriangle,
   UserPlus,
   LogIn,
-  ShieldCheck
+  ShieldCheck,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { SystemUser, Role, Branch } from '../types';
@@ -24,12 +26,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   // Login States
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
 
   // Registry States
   const [regName, setRegName] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [regRole, setRegRole] = useState<Role>('Vendedor');
   const [regBranch, setRegBranch] = useState<Branch>('Helios');
   const [regSuccess, setRegSuccess] = useState('');
@@ -205,13 +209,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                       <Lock size={16} />
                     </div>
                     <input 
-                      type="password"
+                      type={showLoginPassword ? "text" : "password"}
                       required
                       placeholder="••••••••"
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
-                      className="w-full bg-[#070D14] border border-[#1C2B3C] rounded-2xl pl-12 pr-4 py-3.5 text-xs text-white outline-none focus:border-[#0091DA] focus:ring-1 focus:ring-[#0091DA]/30 transition-all font-mono"
+                      className="w-full bg-[#070D14] border border-[#1C2B3C] rounded-2xl pl-12 pr-12 py-3.5 text-xs text-white outline-none focus:border-[#0091DA] focus:ring-1 focus:ring-[#0091DA]/30 transition-all font-mono"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword(!showLoginPassword)}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors cursor-pointer p-1"
+                      title={showLoginPassword ? "Ocultar contraseña" : "Ver contraseña"}
+                    >
+                      {showLoginPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
                   </div>
                 </div>
 
@@ -288,14 +300,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
                   <div className="space-y-1.5 font-sans">
                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-300 pl-1">Contraseña *</label>
-                    <input 
-                      type="password"
-                      required
-                      placeholder="Contraseña segura"
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      className="w-full bg-[#070D14] border border-[#1C2B3C] rounded-2xl px-4 py-3 text-xs text-white outline-none focus:border-[#0091DA] transition-all font-mono"
-                    />
+                    <div className="relative">
+                      <input 
+                        type={showRegPassword ? "text" : "password"}
+                        required
+                        placeholder="Contraseña segura"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        className="w-full bg-[#070D14] border border-[#1C2B3C] rounded-2xl pl-4 pr-11 py-3 text-xs text-white outline-none focus:border-[#0091DA] transition-all font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowRegPassword(!showRegPassword)}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors cursor-pointer p-1"
+                        title={showRegPassword ? "Ocultar contraseña" : "Ver contraseña"}
+                      >
+                        {showRegPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="space-y-1.5 font-sans">

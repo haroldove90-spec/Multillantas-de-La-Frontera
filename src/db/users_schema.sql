@@ -1,8 +1,9 @@
 -- ============================================================================
 -- MULTILLANTAS DE LA FRONTERA S.A. DE C.V.
--- ESQUEMA MAESTRO COMPLETO Y CORREGIDO DE BASE DE DATOS PARA SUPABASE
--- Compatible con: PostgreSQL 14+, PostgreSQL 15+, Supabase Database & Auth
--- Versión: 4.2 - Ciudad Acuña, Coahuila
+-- ESQUEMA MAESTRO COMPLETO, DEFINITIVO Y AUTOCORRECTIVO PARA SUPABASE
+-- Compatible con: PostgreSQL 14+, PostgreSQL 15+, PostgreSQL 16+ & Supabase Database
+-- Versión: 4.5 - Ciudad Acuña, Coahuila
+-- Resuelve: Error 23514 (usuarios_branch_check) y Error 42P01 (relation clientes does not exist)
 -- ============================================================================
 
 -- 1. ACTIVACIÓN DE EXTENSIONES CRIPTOGRÁFICAS Y UUID
@@ -10,7 +11,41 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ============================================================================
--- 2. TABLA DE SUCURSALES Y PUNTOS DE VENTA OFICIALES
+-- 2. REPARACIÓN AUTOMÁTICA DE TABLAS Y RESTRICCIONES PREEXISTENTES
+-- (Elimina restricciones obsoletas que causan error 23514 en bases ya creadas)
+-- ============================================================================
+DO $$ 
+BEGIN
+    -- A. Actualizar restricciones en tabla public.usuarios si ya existía
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'usuarios') THEN
+        ALTER TABLE public.usuarios DROP CONSTRAINT IF EXISTS usuarios_branch_check;
+        ALTER TABLE public.usuarios DROP CONSTRAINT IF EXISTS usuarios_role_check;
+        ALTER TABLE public.usuarios ADD CONSTRAINT usuarios_branch_check 
+            CHECK (branch IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Centro', 'Norte', 'Frontera', 'Matriz'));
+        ALTER TABLE public.usuarios ADD CONSTRAINT usuarios_role_check 
+            CHECK (role IN ('Administrador', 'Vendedor', 'Técnico', 'Cliente', 'Tienda en línea', 'Secretaria Facturista', 'Proveedor'));
+    END IF;
+
+    -- B. Actualizar restricciones en tabla public.clientes si ya existía
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'clientes') THEN
+        ALTER TABLE public.clientes DROP CONSTRAINT IF EXISTS clientes_sucursal_registro_id_check;
+        ALTER TABLE public.clientes ADD CONSTRAINT clientes_sucursal_registro_id_check 
+            CHECK (sucursal_registro_id IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Centro', 'Norte', 'Frontera', 'Matriz'));
+    END IF;
+
+    -- C. Actualizar restricciones en tabla public.apartados si ya existía
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'apartados') THEN
+        ALTER TABLE public.apartados DROP CONSTRAINT IF EXISTS apartados_sucursal_check;
+        ALTER TABLE public.apartados DROP CONSTRAINT IF EXISTS apartados_status_check;
+        ALTER TABLE public.apartados ADD CONSTRAINT apartados_sucursal_check 
+            CHECK (sucursal IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Centro', 'Norte', 'Frontera', 'Matriz', 'Bodega 1', 'Bodega 2'));
+        ALTER TABLE public.apartados ADD CONSTRAINT apartados_status_check 
+            CHECK (status IN ('VIGENTE', 'LIQUIDADO', 'CANCELADO', 'VENCIDO'));
+    END IF;
+END $$;
+
+-- ============================================================================
+-- 3. TABLA DE SUCURSALES Y PUNTOS DE VENTA OFICIALES
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.sucursales (
     id VARCHAR(50) PRIMARY KEY,
@@ -22,7 +57,25 @@ CREATE TABLE IF NOT EXISTS public.sucursales (
 );
 
 -- ============================================================================
--- 3. TABLA PRINCIPAL DE USUARIOS Y CONTROL DE ACCESO (RBAC)
+-- 4. TABLA DE CLIENTES (CREADA ANTES QUE APARTADOS Y NOTAS PARA EVITAR ERROR 42P01)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.clientes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nombre VARCHAR(255) NOT NULL,
+    rfc VARCHAR(20) DEFAULT 'XAXX010101000',
+    telefono VARCHAR(50),
+    direccion TEXT,
+    placa_vehiculo VARCHAR(30) NOT NULL,
+    sucursal_registro_id VARCHAR(50) NOT NULL CHECK (
+        sucursal_registro_id IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Centro', 'Norte', 'Frontera', 'Matriz')
+    ),
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================================
+-- 5. TABLA PRINCIPAL DE USUARIOS Y CONTROL DE ACCESO (RBAC)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.usuarios (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -33,7 +86,7 @@ CREATE TABLE IF NOT EXISTS public.usuarios (
         role IN ('Administrador', 'Vendedor', 'Técnico', 'Cliente', 'Tienda en línea', 'Secretaria Facturista', 'Proveedor')
     ),
     branch VARCHAR(50) NOT NULL CHECK (
-        branch IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente')
+        branch IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Centro', 'Norte', 'Frontera', 'Matriz')
     ),
     permissions TEXT[] NOT NULL DEFAULT ARRAY['dashboard']::TEXT[],
     is_active BOOLEAN NOT NULL DEFAULT true,
@@ -42,25 +95,7 @@ CREATE TABLE IF NOT EXISTS public.usuarios (
 );
 
 -- ============================================================================
--- 4. TABLA DE CLIENTES (CREADA ANTES QUE APARTADOS PARA RESOLVER ERROR 42P01)
--- ============================================================================
-CREATE TABLE IF NOT EXISTS public.clientes (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    nombre VARCHAR(255) NOT NULL,
-    rfc VARCHAR(20) DEFAULT 'XAXX010101000',
-    telefono VARCHAR(50),
-    direccion TEXT,
-    placa_vehiculo VARCHAR(30) NOT NULL,
-    sucursal_registro_id VARCHAR(50) NOT NULL CHECK (
-        sucursal_registro_id IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente')
-    ),
-    is_active BOOLEAN NOT NULL DEFAULT true,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-);
-
--- ============================================================================
--- 5. TABLA MAESTRA DE LLANTAS E INVENTARIO MULTIBODEGA
+-- 6. TABLA MAESTRA DE LLANTAS E INVENTARIO MULTIBODEGA
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.llantas (
     id VARCHAR(100) PRIMARY KEY,
@@ -103,17 +138,17 @@ CREATE TABLE IF NOT EXISTS public.llantas (
 );
 
 -- ============================================================================
--- 6. TABLA DE APARTADOS VINCULADOS A INVENTARIO (TOTAL / APARTADAS / DISPONIBLES)
+-- 7. TABLA DE APARTADOS VINCULADOS A INVENTARIO (TOTAL / APARTADAS / DISPONIBLES)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.apartados (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     folio VARCHAR(50) UNIQUE NOT NULL,
-    llanta_id VARCHAR(100) REFERENCES public.llantas(id) ON DELETE RESTRICT,
+    llanta_id VARCHAR(100),
     sucursal VARCHAR(50) NOT NULL CHECK (
-        sucursal IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Bodega 1', 'Bodega 2')
+        sucursal IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Centro', 'Norte', 'Frontera', 'Matriz', 'Bodega 1', 'Bodega 2')
     ),
     cantidad INTEGER NOT NULL CHECK (cantidad > 0),
-    cliente_id UUID REFERENCES public.clientes(id) ON DELETE SET NULL,
+    cliente_id UUID,
     cliente_nombre VARCHAR(255) NOT NULL,
     cliente_telefono VARCHAR(50),
     cliente_placa VARCHAR(30) NOT NULL,
@@ -134,14 +169,14 @@ CREATE TABLE IF NOT EXISTS public.apartados (
 );
 
 -- ============================================================================
--- 7. TABLA DE NOTAS DE SERVICIO Y PUNTO DE VENTA (POS)
+-- 8. TABLA DE NOTAS DE SERVICIO Y PUNTO DE VENTA (POS)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.notas_servicio (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     folio VARCHAR(50) UNIQUE NOT NULL,
     type VARCHAR(30) NOT NULL CHECK (type IN ('Venta', 'Apartado', 'Pedido', 'Credito')),
     status VARCHAR(30) NOT NULL CHECK (status IN ('Pendiente', 'Pagado', 'En Taller', 'Listo para Entrega', 'Finalizado')),
-    cliente_id UUID REFERENCES public.clientes(id) ON DELETE SET NULL,
+    cliente_id UUID,
     cliente_nombre VARCHAR(255) NOT NULL,
     cliente_placa VARCHAR(30),
     cliente_telefono VARCHAR(50),
@@ -159,12 +194,12 @@ CREATE TABLE IF NOT EXISTS public.notas_servicio (
 );
 
 -- ============================================================================
--- 8. TABLA DE TRASPASOS LOGÍSTICOS EN DOS PASOS (EN TRÁNSITO -> RECIBIDO)
+-- 9. TABLA DE TRASPASOS LOGÍSTICOS EN DOS PASOS (EN TRÁNSITO -> RECIBIDO)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.traspasos_stock (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     folio VARCHAR(50) UNIQUE NOT NULL,
-    llanta_id VARCHAR(100) REFERENCES public.llantas(id) ON DELETE RESTRICT,
+    llanta_id VARCHAR(100),
     llanta_desc VARCHAR(255) NOT NULL,
     origen VARCHAR(50) NOT NULL,
     destino VARCHAR(50) NOT NULL,
@@ -180,7 +215,7 @@ CREATE TABLE IF NOT EXISTS public.traspasos_stock (
 );
 
 -- ============================================================================
--- 9. TABLA DE PEDIDOS A PROVEEDOR EN CAMINO
+-- 10. TABLA DE PEDIDOS A PROVEEDOR EN CAMINO
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.ordenes_proveedor (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -199,7 +234,7 @@ CREATE TABLE IF NOT EXISTS public.ordenes_proveedor (
 );
 
 -- ============================================================================
--- 10. TABLA DE AUDITORÍA Y BITÁCORA INALTERABLE (CONTROL OPERATIVO)
+-- 11. TABLA DE AUDITORÍA Y BITÁCORA INALTERABLE (CONTROL OPERATIVO)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.auditoria_logs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -213,7 +248,7 @@ CREATE TABLE IF NOT EXISTS public.auditoria_logs (
 );
 
 -- ============================================================================
--- 11. ÍNDICES DE ALTO RENDIMIENTO
+-- 12. ÍNDICES DE ALTO RENDIMIENTO
 -- ============================================================================
 CREATE INDEX IF NOT EXISTS idx_usuarios_username ON public.usuarios(LOWER(username));
 CREATE INDEX IF NOT EXISTS idx_clientes_placa ON public.clientes(UPPER(placa_vehiculo));
@@ -227,7 +262,7 @@ CREATE INDEX IF NOT EXISTS idx_traspasos_status ON public.traspasos_stock(status
 CREATE INDEX IF NOT EXISTS idx_auditoria_created_at ON public.auditoria_logs(created_at DESC);
 
 -- ============================================================================
--- 12. FUNCIÓN Y DISPARADOR PARA ACTUALIZACIÓN AUTOMÁTICA DE TIMESTAMP
+-- 13. FUNCIÓN Y DISPARADOR PARA ACTUALIZACIÓN AUTOMÁTICA DE TIMESTAMP
 -- ============================================================================
 CREATE OR REPLACE FUNCTION public.set_updated_at_column()
 RETURNS TRIGGER AS $$
@@ -250,7 +285,7 @@ DROP TRIGGER IF EXISTS trg_apartados_updated_at ON public.apartados;
 CREATE TRIGGER trg_apartados_updated_at BEFORE UPDATE ON public.apartados FOR EACH ROW EXECUTE FUNCTION public.set_updated_at_column();
 
 -- ============================================================================
--- 13. POLÍTICAS DE SEGURIDAD (ROW LEVEL SECURITY - RLS PARA SUPABASE)
+-- 14. POLÍTICAS DE SEGURIDAD (ROW LEVEL SECURITY - RLS PARA SUPABASE)
 -- ============================================================================
 ALTER TABLE public.usuarios ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.clientes ENABLE ROW LEVEL SECURITY;
@@ -261,7 +296,6 @@ ALTER TABLE public.traspasos_stock ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ordenes_proveedor ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.auditoria_logs ENABLE ROW LEVEL SECURITY;
 
--- Políticas universales seguras para personal de Multillantas
 DROP POLICY IF EXISTS "Acceso total a usuarios" ON public.usuarios;
 CREATE POLICY "Acceso total a usuarios" ON public.usuarios FOR ALL USING (true);
 
@@ -287,16 +321,19 @@ DROP POLICY IF EXISTS "Acceso total a auditoria" ON public.auditoria_logs;
 CREATE POLICY "Acceso total a auditoria" ON public.auditoria_logs FOR ALL USING (true);
 
 -- ============================================================================
--- 14. INSERCIÓN DE DATOS INICIALES (SUCURSALES, USUARIOS, CLIENTES Y LLANTAS)
+-- 15. INSERCIÓN DE DATOS INICIALES (SUCURSALES, USUARIOS, CLIENTES Y LLANTAS)
 -- ============================================================================
 
--- A. SUCURSALES OFICIALES DE CIUDAD ACUÑA
+-- A. TODAS LAS SUCURSALES OFICIALES (HELIOS, SAN ANDRÉS, INDUSTRIAL, SUR PONIENTE, CENTRO, NORTE, FRONTERA)
 INSERT INTO public.sucursales (id, nombre, direccion, telefono)
 VALUES
     ('Helios', 'Sucursal Helios (Matriz)', 'Blvd. Adolfo López Mateos 1420', '(877) 772-5500'),
     ('San Andrés', 'Sucursal San Andrés', 'Calzada San Andrés 805', '(877) 773-1200'),
     ('Industrial', 'Sucursal Industrial', 'Parque Industrial Amistad 310', '(877) 774-8800'),
-    ('Sur Poniente', 'Sucursal Sur Poniente', 'Periférico Sur Poniente 210', '(877) 775-3400')
+    ('Sur Poniente', 'Sucursal Sur Poniente', 'Periférico Sur Poniente 210', '(877) 775-3400'),
+    ('Centro', 'Sucursal Centro', 'Calle Hidalgo 250, Zona Centro', '(877) 772-1100'),
+    ('Norte', 'Sucursal Norte', 'Av. Emilio Carranza 980', '(877) 773-4500'),
+    ('Frontera', 'Sucursal Frontera', 'Carretera a la Presa Amistad Km 4.5', '(877) 776-8900')
 ON CONFLICT (id) DO UPDATE SET
     nombre = EXCLUDED.nombre,
     direccion = EXCLUDED.direccion,
@@ -371,7 +408,7 @@ ON CONFLICT (id) DO UPDATE SET
     stock_total = EXCLUDED.stock_total,
     stock_helios = EXCLUDED.stock_helios;
 
--- F. APARTADO INICIAL DEMO VINCULADO
+-- F. APARTADO INICIAL VINCULADO AL INVENTARIO
 INSERT INTO public.apartados (
     id, folio, llanta_id, sucursal, cantidad, cliente_id, cliente_nombre, cliente_telefono, cliente_placa,
     unit_price, total, anticipo, saldo_restante, fecha_limite, status, vendedor, notes

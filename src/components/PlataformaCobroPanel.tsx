@@ -12,7 +12,9 @@ import {
   Copy,
   Check,
   Building,
-  DollarSign
+  DollarSign,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { MercadoPagoConfig } from '../types';
@@ -20,6 +22,8 @@ import { getMercadoPagoConfig, saveMercadoPagoConfig, addAuditLog } from '../uti
 
 export const PlataformaCobroPanel: React.FC = () => {
   const [config, setConfig] = useState<MercadoPagoConfig>(() => getMercadoPagoConfig());
+  const [showPublicKey, setShowPublicKey] = useState(false);
+  const [showAccessToken, setShowAccessToken] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
@@ -189,14 +193,24 @@ export const PlataformaCobroPanel: React.FC = () => {
                   <Key size={12} className="text-brand-red" /> Clave Pública (Public Key)
                 </label>
                 <div className="text-[10px] text-slate-500 mb-2">Comienza típicamente con <code className="text-brand-gold font-mono font-bold">APP_USR-</code> o <code className="text-brand-gold font-mono font-bold">TEST-</code></div>
-                <input 
-                  type="password"
-                  required
-                  placeholder="Ej. APP_USR-c4b8-8bb5-..."
-                  value={config.publicKey}
-                  onChange={(e) => setConfig({ ...config, publicKey: e.target.value.trim() })}
-                  className="w-full bg-[#030303] border border-brand-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-brand-red text-white font-mono"
-                />
+                <div className="relative">
+                  <input 
+                    type={showPublicKey ? "text" : "password"}
+                    required
+                    placeholder="Ej. APP_USR-c4b8-8bb5-..."
+                    value={config.publicKey}
+                    onChange={(e) => setConfig({ ...config, publicKey: e.target.value.trim() })}
+                    className="w-full bg-[#030303] border border-brand-border rounded-xl pl-4 pr-11 py-3 text-xs focus:outline-none focus:border-brand-red text-white font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPublicKey(!showPublicKey)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors cursor-pointer p-1"
+                    title={showPublicKey ? "Ocultar clave" : "Ver clave"}
+                  >
+                    {showPublicKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -204,14 +218,24 @@ export const PlataformaCobroPanel: React.FC = () => {
                   <Key size={12} className="text-brand-red" /> Token de Acceso (Access Token)
                 </label>
                 <div className="text-[10px] text-slate-500 mb-2">Llave de seguridad secreta que procesa las transacciones de forma encriptada</div>
-                <input 
-                  type="password"
-                  required
-                  placeholder="Ej. APP_USR-845620935874..."
-                  value={config.accessToken}
-                  onChange={(e) => setConfig({ ...config, accessToken: e.target.value.trim() })}
-                  className="w-full bg-[#030303] border border-brand-border rounded-xl px-4 py-3 text-xs focus:outline-none focus:border-brand-red text-white font-mono"
-                />
+                <div className="relative">
+                  <input 
+                    type={showAccessToken ? "text" : "password"}
+                    required
+                    placeholder="Ej. APP_USR-845620935874..."
+                    value={config.accessToken}
+                    onChange={(e) => setConfig({ ...config, accessToken: e.target.value.trim() })}
+                    className="w-full bg-[#030303] border border-brand-border rounded-xl pl-4 pr-11 py-3 text-xs focus:outline-none focus:border-brand-red text-white font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAccessToken(!showAccessToken)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors cursor-pointer p-1"
+                    title={showAccessToken ? "Ocultar token" : "Ver token"}
+                  >
+                    {showAccessToken ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
 
               {/* Toggles */}
