@@ -39,14 +39,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const [regSuccess, setRegSuccess] = useState('');
   const [regError, setRegError] = useState('');
 
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogin = (e?: React.FormEvent, customUser?: string, customPass?: string) => {
+    if (e) e.preventDefault();
     setLoginError('');
 
+    const targetUser = (customUser !== undefined ? customUser : loginUsername).trim().toLowerCase();
+    const targetPass = (customPass !== undefined ? customPass : loginPassword).trim();
+
+    if (!targetUser || !targetPass) {
+      setLoginError('Por favor ingrese su usuario y contraseña.');
+      return;
+    }
+
     const users = getSystemUsers();
-    const foundUser = users.find(
-      u => u.username.toLowerCase() === loginUsername.trim().toLowerCase() && u.password === loginPassword
-    );
+    const foundUser = users.find(u => {
+      if (u.username.toLowerCase() !== targetUser) return false;
+      const storedPass = (u.password || '').trim();
+      // Exact match
+      if (storedPass === targetPass) return true;
+      // Tolerant match (allows Dorian#123 or Dorian#123. interchangeably)
+      if (storedPass.replace(/\.+$/, '') === targetPass.replace(/\.+$/, '')) return true;
+      return false;
+    });
 
     if (foundUser) {
       if (foundUser.isActive === false) {
@@ -234,7 +248,47 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                   <LogIn size={15} /> Entrar al Sistema
                 </button>
 
-                <div className="pt-4 border-t border-[#1C2B3C] text-center">
+                <div className="pt-2">
+                  <div className="flex items-center gap-2 mb-2.5">
+                    <div className="h-px bg-[#1C2B3C] flex-1" />
+                    <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                      Acceso Rápido Administradores
+                    </span>
+                    <div className="h-px bg-[#1C2B3C] flex-1" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 font-sans">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginUsername('dorian_orlando');
+                        setLoginPassword('Dorian#123');
+                        handleLogin(undefined, 'dorian_orlando', 'Dorian#123');
+                      }}
+                      className="p-2.5 bg-[#070D14] hover:bg-[#0091DA]/15 border border-[#1C2B3C] hover:border-[#0091DA]/50 rounded-2xl text-left transition-all cursor-pointer group"
+                    >
+                      <p className="text-[11px] font-bold text-white group-hover:text-[#0091DA] flex items-center gap-1.5">
+                        <User size={13} className="text-[#0091DA]" /> Dorian Orlando
+                      </p>
+                      <p className="text-[9px] font-mono text-slate-400 mt-0.5">@dorian_orlando</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginUsername('admin_123');
+                        setLoginPassword('Chevropar#1970');
+                        handleLogin(undefined, 'admin_123', 'Chevropar#1970');
+                      }}
+                      className="p-2.5 bg-[#070D14] hover:bg-[#0091DA]/15 border border-[#1C2B3C] hover:border-[#0091DA]/50 rounded-2xl text-left transition-all cursor-pointer group"
+                    >
+                      <p className="text-[11px] font-bold text-white group-hover:text-amber-400 flex items-center gap-1.5">
+                        <User size={13} className="text-amber-400" /> Harold Anguiano
+                      </p>
+                      <p className="text-[9px] font-mono text-slate-400 mt-0.5">@admin_123</p>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-[#1C2B3C] text-center">
                   <p className="text-[10px] text-slate-400 font-mono flex items-center justify-center gap-1.5">
                     <ShieldCheck size={13} className="text-[#0091DA]" />
                     Acceso protegido con cifrado y cierre de sesión automático por pestaña

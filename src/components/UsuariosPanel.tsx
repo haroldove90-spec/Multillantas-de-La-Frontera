@@ -869,7 +869,8 @@ export const UsuariosPanel: React.FC = () => {
                         onChange={(e) => { setSqlPassword(e.target.value); setSqlError(''); }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
-                            if (sqlPassword === 'Chevropar#1970' || sqlPassword === 'Dorian#123.' || sqlPassword === 'Admin#2026Secured!') {
+                            const trimmedPass = sqlPassword.trim();
+                            if (trimmedPass === 'Chevropar#1970' || trimmedPass === 'Dorian#123' || trimmedPass === 'Dorian#123.' || trimmedPass === 'Admin#2026Secured!') {
                               setSqlUnlocked(true);
                             } else {
                               setSqlError('Contraseña incorrecta. Acceso denegado.');
@@ -890,7 +891,8 @@ export const UsuariosPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        if (sqlPassword === 'Chevropar#1970' || sqlPassword === 'Dorian#123.' || sqlPassword === 'Admin#2026Secured!') {
+                        const trimmedPass = sqlPassword.trim();
+                        if (trimmedPass === 'Chevropar#1970' || trimmedPass === 'Dorian#123' || trimmedPass === 'Dorian#123.' || trimmedPass === 'Admin#2026Secured!') {
                           setSqlUnlocked(true);
                         } else {
                           setSqlError('Contraseña incorrecta. Acceso denegado.');

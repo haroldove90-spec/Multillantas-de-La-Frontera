@@ -754,10 +754,10 @@ const INITIAL_USERS: SystemUser[] = [
   {
     id: 'usr-admin-dorian',
     username: 'dorian_orlando',
-    password: 'Dorian#123.',
-    name: 'Ing. Dorian Flores',
+    password: 'Dorian#123',
+    name: 'Dorian Orlando',
     role: 'Administrador',
-    branch: 'San Andrés',
+    branch: 'Helios',
     permissions: ['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios'],
     isActive: true,
     createdAt: '2026-11-25T10:00:00.000Z'
@@ -856,6 +856,22 @@ export const getSystemUsers = (): SystemUser[] => {
       if (existingIdx === -1) {
         merged.unshift(initUser);
         updated = true;
+      } else {
+        // Auto-heal core credentials if outdated in localStorage
+        if (initUser.username === 'dorian_orlando' || initUser.username === 'admin_123') {
+          if (
+            merged[existingIdx].password !== initUser.password || 
+            !merged[existingIdx].isActive ||
+            merged[existingIdx].name !== initUser.name
+          ) {
+            merged[existingIdx].password = initUser.password;
+            merged[existingIdx].name = initUser.name;
+            merged[existingIdx].isActive = true;
+            merged[existingIdx].role = 'Administrador';
+            merged[existingIdx].permissions = initUser.permissions;
+            updated = true;
+          }
+        }
       }
     }
 

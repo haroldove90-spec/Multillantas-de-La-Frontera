@@ -366,13 +366,13 @@ ON CONFLICT (username) DO UPDATE SET
     is_active = EXCLUDED.is_active;
 
 -- C. DORIAN ORLANDO (ADMINISTRADOR GENERAL - SUCURSAL HELIOS)
--- Usuario: dorian_orlando | Contraseña: Dorian#123.
+-- Usuario: dorian_orlando | Contraseña: Dorian#123
 INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active)
 VALUES (
     'a2000000-0000-0000-0000-000000000002',
     'Dorian Orlando',
     'dorian_orlando',
-    'Dorian#123.',
+    'Dorian#123',
     'Administrador',
     'Helios',
     ARRAY['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios']::TEXT[],
