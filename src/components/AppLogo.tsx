@@ -13,12 +13,13 @@ export const AppLogo: React.FC<AppLogoProps> = ({
   className = 'h-10 w-auto',
   showSubtitle = false
 }) => {
-  const [currentSrc, setCurrentSrc] = useState<string>(SUPABASE_LOGO_URL);
+  // Use the local transparent PNG first to blend seamlessly into dark backgrounds without white box
+  const [currentSrc, setCurrentSrc] = useState<string>(LOCAL_LOGO_URL);
 
   const handleError = () => {
-    if (currentSrc === SUPABASE_LOGO_URL) {
-      setCurrentSrc(LOCAL_LOGO_URL);
-    } else if (currentSrc === LOCAL_LOGO_URL) {
+    if (currentSrc === LOCAL_LOGO_URL) {
+      setCurrentSrc(SUPABASE_LOGO_URL);
+    } else if (currentSrc === SUPABASE_LOGO_URL) {
       setCurrentSrc(FALLBACK_LOGO_URL);
     }
   };

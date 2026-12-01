@@ -31,12 +31,105 @@ const TRANSFERS_STORAGE_KEY = 'multillantas_transfers_v2';
 const SUPPLIER_ORDERS_STORAGE_KEY = 'multillantas_orders_v2';
 const AUDITS_STORAGE_KEY = 'multillantas_audits_v2';
 
+export const deduplicateTires = (list: Tire[]): Tire[] => {
+  const map = new Map<string, Tire>();
+
+  for (const t of list) {
+    const rawCode = (t.code || '').trim().toUpperCase();
+    const key = rawCode 
+      ? `CODE_${rawCode}` 
+      : `SPEC_${(t.brand || '').trim().toUpperCase()}_${(t.model || '').trim().toUpperCase()}_${(t.size || '').trim().toUpperCase()}_${t.rim || ''}`;
+
+    if (!map.has(key)) {
+      map.set(key, { ...t });
+    } else {
+      const existing = map.get(key)!;
+      // Prefer imported or newest non-zero stock
+      const isImported = t.id.startsWith('imp-') && !existing.id.startsWith('imp-');
+      const base = isImported ? t : existing;
+      const other = isImported ? existing : t;
+
+      // Consolidate reservations so apartados are never lost
+      const reservedStocks: Record<Branch, number> = {
+        'Helios': Math.max(base.reservedStocks?.['Helios'] || 0, other.reservedStocks?.['Helios'] || 0),
+        'San Andrés': Math.max(base.reservedStocks?.['San Andrés'] || 0, other.reservedStocks?.['San Andrés'] || 0),
+        'Industrial': Math.max(base.reservedStocks?.['Industrial'] || 0, other.reservedStocks?.['Industrial'] || 0),
+        'Sur Poniente': Math.max(base.reservedStocks?.['Sur Poniente'] || 0, other.reservedStocks?.['Sur Poniente'] || 0),
+      };
+      const warehouseReservedStocks: Record<WarehouseName, number> = {
+        'Bodega 1': Math.max(base.warehouseReservedStocks?.['Bodega 1'] || 0, other.warehouseReservedStocks?.['Bodega 1'] || 0),
+        'Bodega 2': Math.max(base.warehouseReservedStocks?.['Bodega 2'] || 0, other.warehouseReservedStocks?.['Bodega 2'] || 0),
+      };
+
+      const branchStocks: Record<Branch, number> = {
+        'Helios': base.branchStocks?.['Helios'] ?? other.branchStocks?.['Helios'] ?? 0,
+        'San Andrés': base.branchStocks?.['San Andrés'] ?? other.branchStocks?.['San Andrés'] ?? 0,
+        'Industrial': base.branchStocks?.['Industrial'] ?? other.branchStocks?.['Industrial'] ?? 0,
+        'Sur Poniente': base.branchStocks?.['Sur Poniente'] ?? other.branchStocks?.['Sur Poniente'] ?? 0,
+      };
+
+      const warehouseStocks: Record<WarehouseName, number> = {
+        'Bodega 1': base.warehouseStocks?.['Bodega 1'] ?? other.warehouseStocks?.['Bodega 1'] ?? 0,
+        'Bodega 2': base.warehouseStocks?.['Bodega 2'] ?? other.warehouseStocks?.['Bodega 2'] ?? 0,
+      };
+
+      const totalStock = Object.values(branchStocks).reduce((a, b) => a + b, 0) +
+        Object.values(warehouseStocks).reduce((a, b) => a + b, 0);
+      const totalReserved = Object.values(reservedStocks).reduce((a, b) => a + b, 0) +
+        Object.values(warehouseReservedStocks).reduce((a, b) => a + b, 0);
+
+      map.set(key, {
+        ...base,
+        branchStocks,
+        warehouseStocks,
+        reservedStocks,
+        warehouseReservedStocks,
+        stock: totalStock,
+        totalReserved,
+        availableStock: Math.max(0, totalStock - totalReserved),
+        imageFront: base.imageFront || other.imageFront,
+        imageProfile: base.imageProfile || other.imageProfile,
+        min: base.min !== undefined && base.min !== 4 ? base.min : (other.min ?? base.min ?? 2),
+        max: base.max !== undefined && base.max !== 16 ? base.max : (other.max ?? base.max ?? 12),
+        local: base.local && base.local !== 'A-01' ? base.local : (other.local || 'A-01')
+      });
+    }
+  }
+
+  return Array.from(map.values());
+};
+
+export const cleanAndDeduplicateCatalog = (): { before: number; after: number; stockBefore: number; stockAfter: number } => {
+  const current = getTires();
+  const beforeCount = current.length;
+  const stockBefore = current.reduce((acc, t) => acc + t.stock, 0);
+
+  const cleaned = deduplicateTires(current);
+  const afterCount = cleaned.length;
+  const stockAfter = cleaned.reduce((acc, t) => acc + t.stock, 0);
+
+  saveTires(cleaned);
+  addAuditLog(
+    'Administrador',
+    'DEPURACIÓN_CATÁLOGO',
+    'catalogo',
+    'DEDUPLICATE_CLEAN',
+    'Helios',
+    `Se depuró el catálogo de ${beforeCount} renglones a ${afterCount} productos únicos. Existencia ajustada de ${stockBefore} a ${stockAfter} piezas reales.`
+  );
+
+  return { before: beforeCount, after: afterCount, stockBefore, stockAfter };
+};
+
 export const getTires = (): Tire[] => {
   if (typeof window === 'undefined') return TIRES;
   const stored = localStorage.getItem(TIRES_STORAGE_KEY);
   
   const validateStocks = (list: Tire[]): Tire[] => {
-    return list.map((t) => {
+    // Run deduplication to consolidate multiple imports into 1 row per code
+    const deduplicated = deduplicateTires(list);
+
+    return deduplicated.map((t) => {
       const branchStocks: Record<Branch, number> = {
         'Helios': t.branchStocks?.['Helios'] ?? 0,
         'San Andrés': t.branchStocks?.['San Andrés'] ?? 0,
@@ -96,7 +189,12 @@ export const getTires = (): Tire[] => {
       localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(validated));
       return validated;
     }
-    return validateStocks(parsed);
+    const validated = validateStocks(parsed);
+    // If deduplication removed rows from localStorage, save the clean version
+    if (validated.length !== parsed.length) {
+      localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(validated));
+    }
+    return validated;
   } catch (e) {
     return validateStocks(TIRES);
   }
@@ -104,7 +202,8 @@ export const getTires = (): Tire[] => {
 
 export const saveTires = (tires: Tire[]) => {
   if (typeof window !== 'undefined') {
-    localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(tires));
+    const cleanList = deduplicateTires(tires);
+    localStorage.setItem(TIRES_STORAGE_KEY, JSON.stringify(cleanList));
     window.dispatchEvent(new Event('multillantas_state_update'));
   }
 };
@@ -570,6 +669,13 @@ export const saveAuditLogs = (logs: AuditLog[]) => {
   }
 };
 
+// Debounce cache to prevent duplicate audit logs in tight intervals (Requirement 10)
+let lastAuditCall: {
+  key: string;
+  time: number;
+  log: AuditLog;
+} | null = null;
+
 export const addAuditLog = (
   userName: string,
   action: string,
@@ -578,6 +684,14 @@ export const addAuditLog = (
   branch: Branch,
   details: string
 ): AuditLog => {
+  const dedupKey = `${userName}|${action}|${entity}|${entityId}|${branch}`;
+  const now = Date.now();
+
+  // If identical log within 3 seconds, ignore duplicate call
+  if (lastAuditCall && lastAuditCall.key === dedupKey && (now - lastAuditCall.time) < 3000) {
+    return lastAuditCall.log;
+  }
+
   const logs = getAuditLogs();
   const newLog: AuditLog = {
     id: 'L-' + Math.random().toString(36).substring(2, 9).toUpperCase(),
@@ -590,6 +704,13 @@ export const addAuditLog = (
     branch,
     details,
   };
+
+  lastAuditCall = {
+    key: dedupKey,
+    time: now,
+    log: newLog
+  };
+
   const updated = [newLog, ...logs];
   saveAuditLogs(updated);
   return newLog;
@@ -749,6 +870,7 @@ const INITIAL_USERS: SystemUser[] = [
     branch: 'Helios',
     permissions: ['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios'],
     isActive: true,
+    approvalStatus: 'APROBADO',
     createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
@@ -760,6 +882,7 @@ const INITIAL_USERS: SystemUser[] = [
     branch: 'Helios',
     permissions: ['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios'],
     isActive: true,
+    approvalStatus: 'APROBADO',
     createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
@@ -771,6 +894,7 @@ const INITIAL_USERS: SystemUser[] = [
     branch: 'Industrial',
     permissions: ['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios'],
     isActive: true,
+    approvalStatus: 'APROBADO',
     createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
@@ -782,6 +906,7 @@ const INITIAL_USERS: SystemUser[] = [
     branch: 'Helios',
     permissions: ['dashboard', 'ecommerce', 'taller', 'clientes', 'facturacion', 'control-operativo', 'inventario'],
     isActive: true,
+    approvalStatus: 'APROBADO',
     createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
@@ -793,6 +918,7 @@ const INITIAL_USERS: SystemUser[] = [
     branch: 'Industrial',
     permissions: ['dashboard', 'taller'],
     isActive: true,
+    approvalStatus: 'APROBADO',
     createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
@@ -804,6 +930,7 @@ const INITIAL_USERS: SystemUser[] = [
     branch: 'Sur Poniente',
     permissions: ['dashboard', 'clientes', 'notas', 'credito-msi', 'facturacion', 'inventario', 'analytics'],
     isActive: true,
+    approvalStatus: 'APROBADO',
     createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
@@ -816,6 +943,7 @@ const INITIAL_USERS: SystemUser[] = [
     branch: 'Helios',
     permissions: ['ecommerce', 'inventario'],
     isActive: true,
+    approvalStatus: 'APROBADO',
     createdAt: '2026-11-25T10:00:00.000Z'
   },
   {
@@ -828,7 +956,20 @@ const INITIAL_USERS: SystemUser[] = [
     branch: 'Helios',
     permissions: ['ecommerce', 'inventario'],
     isActive: true,
+    approvalStatus: 'APROBADO',
     createdAt: '2026-11-25T10:00:00.000Z'
+  },
+  {
+    id: 'usr-baja-ricardo',
+    username: 'ricardo',
+    password: 'Baja#Ricardo2026',
+    name: 'Ricardo (Baja Sur Poniente)',
+    role: 'Vendedor',
+    branch: 'Sur Poniente',
+    permissions: [],
+    isActive: false,
+    approvalStatus: 'RECHAZADO',
+    createdAt: '2026-11-20T10:00:00.000Z'
   }
 ];
 
@@ -867,11 +1008,31 @@ export const getSystemUsers = (): SystemUser[] => {
             merged[existingIdx].password = initUser.password;
             merged[existingIdx].name = initUser.name;
             merged[existingIdx].isActive = true;
+            merged[existingIdx].approvalStatus = 'APROBADO';
             merged[existingIdx].role = 'Administrador';
             merged[existingIdx].permissions = initUser.permissions;
             updated = true;
           }
         }
+      }
+    }
+
+    // Enforce Ricardo de Sur Poniente revocation (Requirement 2)
+    for (const u of merged) {
+      if (
+        u.username.toLowerCase() === 'ricardo' || 
+        u.username.toLowerCase() === 'ricardo_sur' ||
+        (u.name.toLowerCase().includes('ricardo') && u.branch === 'Sur Poniente')
+      ) {
+        if (u.isActive !== false || u.approvalStatus !== 'RECHAZADO') {
+          u.isActive = false;
+          u.approvalStatus = 'RECHAZADO';
+          updated = true;
+        }
+      }
+      if (!u.approvalStatus) {
+        u.approvalStatus = u.isActive !== false ? 'APROBADO' : 'PENDIENTE';
+        updated = true;
       }
     }
 
@@ -893,9 +1054,14 @@ export const saveSystemUsers = (users: SystemUser[]) => {
 
 export const addSystemUser = (user: SystemUser): SystemUser => {
   const users = getSystemUsers();
-  const updated = [...users, user];
+  const newUser: SystemUser = {
+    ...user,
+    approvalStatus: user.approvalStatus || 'PENDIENTE',
+    isActive: user.isActive !== undefined ? user.isActive : false
+  };
+  const updated = [...users, newUser];
   saveSystemUsers(updated);
-  return user;
+  return newUser;
 };
 
 export const updateSystemUser = (updatedUser: SystemUser): boolean => {

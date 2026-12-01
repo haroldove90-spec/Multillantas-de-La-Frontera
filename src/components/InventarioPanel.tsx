@@ -1488,7 +1488,11 @@ export const InventarioPanel: React.FC<InventarioPanelProps> = ({ userRole }) =>
                   ))}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-[10px] font-mono bg-[#0D1524] p-3 rounded-xl border border-brand-border/30">
+                <div className="grid grid-cols-3 gap-2 text-[10px] font-mono bg-[#0D1524] p-3 rounded-xl border border-brand-border/30">
+                  <div>
+                    <span className="text-slate-500 block uppercase">Fecha Pedido</span>
+                    <span className="font-bold text-slate-200">{order.orderDate || '2026-11-20'}</span>
+                  </div>
                   <div>
                     <span className="text-slate-500 block uppercase">Destino</span>
                     <span className="font-bold text-white">{order.targetBranch}</span>

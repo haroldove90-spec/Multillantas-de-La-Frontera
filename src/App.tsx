@@ -51,7 +51,7 @@ import { UsuariosPanel } from './components/UsuariosPanel';
 import { ManualUsuarioModal } from './components/ManualUsuarioModal';
 import { AppLogo } from './components/AppLogo';
 import { StockCatalogTable } from './components/StockCatalogTable';
-import { getTires, saveTires, resetCatalogTires, addAuditLog, getLoggedUser, clearLoggedUser, getMercadoPagoConfig, saveMercadoPagoConfig, getCXC } from './utils/persistentStorage';
+import { getTires, saveTires, resetCatalogTires, addAuditLog, getLoggedUser, clearLoggedUser, getMercadoPagoConfig, saveMercadoPagoConfig, getCXC, getApartados } from './utils/persistentStorage';
 import { LoginScreen } from './components/LoginScreen';
 
 export default function App() {
@@ -179,23 +179,59 @@ export default function App() {
       time: string;
     }> = [];
 
-    // 1. Critical Stock in Active Branch
+    // 1. Stock Alerts calibrated to REAL MIN (Requirement 4: eliminate false zero alarms)
     tiresList.forEach(tire => {
       const stockInBranch = tire.branchStocks?.[branch] ?? 0;
-      if (tire.isActive !== false && stockInBranch <= 2) {
+      const minThreshold = tire.min ?? 2;
+      
+      // Only alert if this branch actually manages this item (has stock or has active local/defined min)
+      const carriesProduct = stockInBranch > 0 || (tire.totalStock > 0 && minThreshold > 2);
+      
+      if (tire.isActive !== false && carriesProduct && stockInBranch <= minThreshold) {
         list.push({
           id: `stock-${tire.id}-${branch}`,
-          title: `Stock Crítico: ${tire.brand} ${tire.model}`,
+          title: `Stock al Mínimo: ${tire.brand} ${tire.model}`,
           message: stockInBranch === 0 
-            ? `Agotado en Sucursal ${branch}. Se requiere traspaso urgente.`
-            : `Quedan solo ${stockInBranch} piezas en Sucursal ${branch}.`,
+            ? `Agotado en Sucursal ${branch} (MÍN: ${minThreshold} pzas). Se sugiere resurtido.`
+            : `Quedan ${stockInBranch} pzas en Sucursal ${branch} (MÍN: ${minThreshold} pzas).`,
           category: 'stock',
-          targetTab: 'inventario',
+          targetTab: 'ecommerce',
           urgency: stockInBranch === 0 ? 'alta' : 'media',
           time: 'En vivo'
         });
       }
     });
+
+    // 1b. Apartados por vencer o vencidos (Requirement 4 & 9)
+    try {
+      const apartados = getApartados();
+      const today = new Date();
+      apartados.filter(a => a.status === 'VIGENTE' && a.branch === branch).forEach(a => {
+        const limitDate = new Date(a.fechaLimite);
+        const diffDays = Math.ceil((limitDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+        if (diffDays <= 0) {
+          list.push({
+            id: `ap-vencido-${a.id}`,
+            title: `Apartado VENCIDO: Folio ${a.folio}`,
+            message: `${a.clienteNombre} (${a.quantity} pzas ${a.tireDesc}). Saldo pendiente: $${a.saldoRestante.toLocaleString()} MXN. Venció el ${a.fechaLimite}. Requiere liquidación o liberación.`,
+            category: 'stock',
+            targetTab: 'ecommerce',
+            urgency: 'alta',
+            time: a.fechaLimite
+          });
+        } else if (diffDays <= 2) {
+          list.push({
+            id: `ap-por-vencer-${a.id}`,
+            title: `Apartado por Vencer: Folio ${a.folio}`,
+            message: `${a.clienteNombre} tiene ${diffDays === 1 ? '1 día restante' : '2 días restantes'} para liquidar ${a.quantity} pzas. Saldo: $${a.saldoRestante.toLocaleString()} MXN.`,
+            category: 'stock',
+            targetTab: 'ecommerce',
+            urgency: 'media',
+            time: `${diffDays}d`
+          });
+        }
+      });
+    } catch (_) {}
 
     // 2. Urgent Workshop Entries
     vehicles.filter(v => v.branch === branch).forEach(v => {

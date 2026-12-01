@@ -21,10 +21,15 @@ import {
   FileSpreadsheet,
   Calendar,
   Eye,
-  ShoppingCart
+  ShoppingCart,
+  MessageCircle,
+  Camera,
+  Image as ImageIcon,
+  RefreshCw,
+  Edit2
 } from 'lucide-react';
 import { Tire, Branch, Role, WarehouseName, SystemUser } from '../types';
-import { saveTires, addAuditLog, resetCatalogTires } from '../utils/persistentStorage';
+import { saveTires, addAuditLog, resetCatalogTires, cleanAndDeduplicateCatalog, getTires } from '../utils/persistentStorage';
 
 interface StockCatalogTableProps {
   tires: Tire[];
@@ -53,6 +58,14 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
   const [pasteData, setPasteData] = useState('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
+
+  // Tire Details & Dual Photos Modal (Requirement 12a)
+  const [selectedTireForDetail, setSelectedTireForDetail] = useState<Tire | null>(null);
+  const [activePhotoTab, setActivePhotoTab] = useState<'front' | 'profile'>('front');
+  const [isEditingPhotos, setIsEditingPhotos] = useState(false);
+  const [editFrontUrl, setEditFrontUrl] = useState('');
+  const [editProfileUrl, setEditProfileUrl] = useState('');
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // New product form
   const [newProduct, setNewProduct] = useState({
@@ -148,22 +161,94 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
     });
   }, [tires, searchTerm, selectedBrand, selectedRim, selectedType, apartadoFilter, isSupplier, supplierBrand]);
 
-  // Handle Excel paste import
+  // Handle Excel paste import (UPSERT without duplicating - Requirement 1 & 3)
   const handleProcessExcelPaste = () => {
     if (!pasteData.trim()) return;
 
     try {
-      const rows = pasteData.trim().split('\n');
-      const imported: Tire[] = [];
+      const rows = pasteData.trim().split('\n').filter(r => r.trim().length > 0);
+      if (rows.length === 0) return;
+
+      const firstRowCols = rows[0].includes('\t') ? rows[0].split('\t') : rows[0].split(',');
+
+      // Mode A: MIN, MAX & LOCAL real updates (Requirement 3: CODIGO | LOCAL | MIN | MAX or CODIGO | MIN | MAX)
+      if (firstRowCols.length >= 2 && firstRowCols.length <= 5) {
+        let updatedCount = 0;
+        const currentList = [...tires];
+
+        rows.forEach(row => {
+          const cols = row.includes('\t') ? row.split('\t') : row.split(',');
+          if (cols.length < 2) return;
+          const rawCode = cols[0]?.trim();
+          if (!rawCode) return;
+
+          const target = currentList.find(t => 
+            (t.code || '').trim().toLowerCase() === rawCode.toLowerCase() ||
+            t.id.toLowerCase() === rawCode.toLowerCase()
+          );
+
+          if (target) {
+            if (cols.length >= 4) {
+              // CODIGO | LOCAL | MIN | MAX
+              const localVal = cols[1]?.trim();
+              const minVal = parseInt(cols[2]?.replace(/\D/g, '') || '', 10);
+              const maxVal = parseInt(cols[3]?.replace(/\D/g, '') || '', 10);
+              if (localVal) target.local = localVal;
+              if (!isNaN(minVal)) target.min = minVal;
+              if (!isNaN(maxVal)) target.max = maxVal;
+            } else if (cols.length === 3) {
+              // CODIGO | MIN | MAX
+              const minVal = parseInt(cols[1]?.replace(/\D/g, '') || '', 10);
+              const maxVal = parseInt(cols[2]?.replace(/\D/g, '') || '', 10);
+              if (!isNaN(minVal)) target.min = minVal;
+              if (!isNaN(maxVal)) target.max = maxVal;
+            } else if (cols.length === 2) {
+              // CODIGO | LOCAL
+              const localVal = cols[1]?.trim();
+              if (localVal) target.local = localVal;
+            }
+            updatedCount++;
+          }
+        });
+
+        saveTires(currentList);
+        onTiresChange(currentList);
+        addAuditLog(
+          currentUser?.name || 'Administrador',
+          'ACTUALIZACION_PARAMETROS',
+          'catalogo',
+          'MIN_MAX_LOCAL',
+          userBranch,
+          `Se actualizaron MÍN, MÁX y Ubicación para ${updatedCount} productos desde Excel.`
+        );
+        setImportStatus(`¡Parámetros actualizados con éxito! ${updatedCount} productos recibieron su MÍN, MÁX y Ubicación real.`);
+        setTimeout(() => {
+          setIsImportModalOpen(false);
+          setImportStatus(null);
+          setPasteData('');
+        }, 2200);
+        return;
+      }
+
+      // Mode B: Full catalog UPSERT (updates existing without duplicating, adds only new)
+      let updatedCount = 0;
+      let insertedCount = 0;
+      const catalogMap = new Map<string, Tire>();
+      
+      // Index existing tires by code or spec
+      tires.forEach(t => {
+        const key = (t.code || '').trim().toUpperCase() || 
+          `${t.brand.trim().toUpperCase()}_${t.model.trim().toUpperCase()}_${t.size.trim().toUpperCase()}`;
+        catalogMap.set(key, { ...t });
+      });
 
       rows.forEach((row, idx) => {
-        // Tab-separated or comma-separated
         const cols = row.includes('\t') ? row.split('\t') : row.split(',');
         if (cols.length < 4) return;
 
-        // Try to match: RIN, CODIGO, MEDIDA, MARCA, PRECIO1, PRECIO2, HELIOS, SAN ANDRES, INDUSTRIAL, SUR PONIENTE, BODEGA 1, BODEGA 2, LOCAL, MIN, MAX
+        // RIN, CODIGO, MEDIDA, MARCA, MODELO, PRECIO1, PRECIO2, HELIOS, SAN ANDRES, INDUSTRIAL, SUR PONIENTE, BODEGA 1, BODEGA 2, LOCAL, MIN, MAX
         const rim = parseInt(cols[0]?.replace(/\D/g, '') || '14', 10);
-        const code = cols[1]?.trim() || `EXP-${Date.now()}-${idx}`;
+        const code = cols[1]?.trim() || `EXP-${idx + 1}`;
         const size = cols[2]?.trim() || '185/75R14';
         const brand = (cols[3]?.trim() || 'MULTILLANTAS').toUpperCase();
         const model = cols[4]?.trim() || 'ESTÁNDAR';
@@ -176,8 +261,8 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
         const sB1 = parseInt(cols[11]?.replace(/\D/g, '') || '0', 10);
         const sB2 = parseInt(cols[12]?.replace(/\D/g, '') || '0', 10);
         const local = cols[13]?.trim() || 'A-01';
-        const min = parseInt(cols[14]?.replace(/\D/g, '') || '4', 10);
-        const max = parseInt(cols[15]?.replace(/\D/g, '') || '16', 10);
+        const min = parseInt(cols[14]?.replace(/\D/g, '') || '2', 10);
+        const max = parseInt(cols[15]?.replace(/\D/g, '') || '12', 10);
 
         const branchStocks: Record<Branch, number> = {
           'Helios': isNaN(sHelios) ? 0 : sHelios,
@@ -194,53 +279,160 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
         const totalStock = Object.values(branchStocks).reduce((a, b) => a + b, 0) +
           Object.values(warehouseStocks).reduce((a, b) => a + b, 0);
 
-        imported.push({
-          id: `imp-${Date.now()}-${idx}`,
-          code,
-          size,
-          brand,
-          model,
-          rim: isNaN(rim) ? 14 : rim,
-          width: 185,
-          profile: 70,
-          price: price2,
-          price1,
-          price2,
-          priceDistributor: price1 > 0 ? price1 : Math.round(price2 * 0.75),
-          msiPrice: Math.round(price2 * 1.12),
-          stock: totalStock,
-          branchStocks,
-          warehouseStocks,
-          local,
-          min,
-          max,
-          tireType: size.includes('11R') || size.includes('12R') ? 'Camión' : size.includes('LT') ? 'Camioneta LT' : 'Auto',
-          image: 'https://scontent2.llantas.mx/images/508X636/models/Altimax_One_62c30e6d47643.jpg'
-        });
+        const itemKey = code.toUpperCase() || `${brand}_${model}_${size}`;
+
+        if (catalogMap.has(itemKey)) {
+          // UPDATE existing without duplicating row
+          const existing = catalogMap.get(itemKey)!;
+          const reservedStocks = existing.reservedStocks || { 'Helios': 0, 'San Andrés': 0, 'Industrial': 0, 'Sur Poniente': 0 };
+          const warehouseReservedStocks = existing.warehouseReservedStocks || { 'Bodega 1': 0, 'Bodega 2': 0 };
+          const totalReserved = Object.values(reservedStocks).reduce((a, b) => a + b, 0) +
+            Object.values(warehouseReservedStocks).reduce((a, b) => a + b, 0);
+
+          catalogMap.set(itemKey, {
+            ...existing,
+            code,
+            size,
+            brand,
+            model,
+            rim: isNaN(rim) ? existing.rim : rim,
+            price: price2,
+            price1,
+            price2,
+            priceDistributor: price1 > 0 ? price1 : Math.round(price2 * 0.75),
+            msiPrice: Math.round(price2 * 1.12),
+            stock: totalStock,
+            branchStocks,
+            warehouseStocks,
+            reservedStocks,
+            warehouseReservedStocks,
+            totalReserved,
+            availableStock: Math.max(0, totalStock - totalReserved),
+            local: local && local !== 'A-01' ? local : existing.local,
+            min: min !== 2 ? min : existing.min,
+            max: max !== 12 ? max : existing.max
+          });
+          updatedCount++;
+        } else {
+          // INSERT new product
+          catalogMap.set(itemKey, {
+            id: `imp-${code || Date.now()}-${idx}`,
+            code,
+            size,
+            brand,
+            model,
+            rim: isNaN(rim) ? 14 : rim,
+            width: 185,
+            profile: 70,
+            price: price2,
+            price1,
+            price2,
+            priceDistributor: price1 > 0 ? price1 : Math.round(price2 * 0.75),
+            msiPrice: Math.round(price2 * 1.12),
+            stock: totalStock,
+            branchStocks,
+            warehouseStocks,
+            reservedStocks: { 'Helios': 0, 'San Andrés': 0, 'Industrial': 0, 'Sur Poniente': 0 },
+            warehouseReservedStocks: { 'Bodega 1': 0, 'Bodega 2': 0 },
+            totalReserved: 0,
+            availableStock: totalStock,
+            local,
+            min,
+            max,
+            tireType: size.includes('11R') || size.includes('12R') ? 'Camión' : size.includes('LT') ? 'Camioneta LT' : 'Auto',
+            image: 'https://images.unsplash.com/photo-1578844251758-2f71da64c96f?w=600&auto=format&fit=crop&q=80',
+            imageFront: 'https://images.unsplash.com/photo-1578844251758-2f71da64c96f?w=600&auto=format&fit=crop&q=80',
+            imageProfile: 'https://images.unsplash.com/photo-1580273916550-e323be2ae537?w=600&auto=format&fit=crop&q=80'
+          });
+          insertedCount++;
+        }
       });
 
-      if (imported.length > 0) {
-        const merged = [...imported, ...tires];
-        saveTires(merged);
-        onTiresChange(merged);
-        addAuditLog(
-          currentUser?.name || 'Administrador',
-          'IMPORTACIÓN_EXCEL',
-          'catalogo',
-          'EXCEL-MASS',
-          userBranch,
-          `Se importaron ${imported.length} productos desde Excel (INVENTARIO.xlsx)`
-        );
-        setImportStatus(`¡Se importaron ${imported.length} productos con éxito al inventario!`);
-        setTimeout(() => {
-          setIsImportModalOpen(false);
-          setImportStatus(null);
-          setPasteData('');
-        }, 1800);
-      }
+      const updatedTiresList = Array.from(catalogMap.values());
+      saveTires(updatedTiresList);
+      onTiresChange(updatedTiresList);
+
+      addAuditLog(
+        currentUser?.name || 'Administrador',
+        'IMPORTACIÓN_EXCEL_UPSERT',
+        'catalogo',
+        'EXCEL-UPSERT',
+        userBranch,
+        `Se procesó Excel: ${updatedCount} productos actualizados y ${insertedCount} nuevos agregados sin duplicar.`
+      );
+
+      setImportStatus(`¡Importación UPSERT exitosa! ${updatedCount} productos actualizados y ${insertedCount} nuevos agregados. Catálogo sincronizado sin duplicar.`);
+      setTimeout(() => {
+        setIsImportModalOpen(false);
+        setImportStatus(null);
+        setPasteData('');
+      }, 2500);
+
     } catch (err) {
       setImportStatus('Error al procesar los datos de Excel. Verifique el formato.');
     }
+  };
+
+  // Helper to deduplicate existing catalog (Requirement 1)
+  const handleDeduplicateCatalog = () => {
+    const result = cleanAndDeduplicateCatalog();
+    const updated = getTires();
+    onTiresChange(updated);
+    setToastMessage(`¡Depuración completada! Catálogo reducido de ${result.before} a ${result.after} productos únicos. Existencia real: ${result.stockAfter.toLocaleString()} piezas.`);
+    setTimeout(() => setToastMessage(null), 5000);
+  };
+
+  // WhatsApp quotation message generator (Requirement 12b)
+  const handleQuoteViaWhatsApp = (tire: Tire) => {
+    const branchStock = tire.branchStocks?.[userBranch] ?? 0;
+    const reserved = tire.reservedStocks?.[userBranch] ?? 0;
+    const availableInBranch = Math.max(0, branchStock - reserved);
+    const totalAvailable = tire.availableStock ?? Math.max(0, tire.stock - (tire.totalReserved || 0));
+
+    const text = `*COTIZACIÓN - MULTILLANTAS DE LA FRONTERA* 🚗\n` +
+      `📍 *Sucursal:* ${userBranch}\n` +
+      `----------------------------------------\n` +
+      `🛞 *Llanta:* ${tire.brand} ${tire.model}\n` +
+      `📏 *Medida:* ${tire.size} (Rin ${tire.rim}")\n` +
+      `💲 *Precio Mostrador:* $${(tire.price2 || tire.price).toLocaleString()} MXN c/u\n` +
+      `💳 *Precio a MSI:* $${(tire.msiPrice || Math.round((tire.price2 || tire.price) * 1.12)).toLocaleString()} MXN\n` +
+      `📦 *Disponibilidad Inmediata en Suc. ${userBranch}:* ${availableInBranch} pzas (${totalAvailable} en red global)\n` +
+      `🔢 *Código de Catálogo:* ${tire.code || tire.id}\n` +
+      `📍 *Ubicación en Anaquel:* ${tire.local || 'A-01'}\n` +
+      `----------------------------------------\n` +
+      `✅ Incluye montaje y válvula básica.\n` +
+      `📞 Visítanos o aparta tus piezas hoy mismo.`;
+
+    const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
+    window.open(url, '_blank');
+  };
+
+  // Dual photo updater (Requirement 12a)
+  const handleSaveTirePhotos = (tireId: string, frontUrl: string, profileUrl: string) => {
+    const updated = tires.map(t => {
+      if (t.id === tireId) {
+        return {
+          ...t,
+          imageFront: frontUrl.trim() || t.imageFront,
+          imageProfile: profileUrl.trim() || t.imageProfile,
+          image: frontUrl.trim() || t.image
+        };
+      }
+      return t;
+    });
+    saveTires(updated);
+    onTiresChange(updated);
+    if (selectedTireForDetail && selectedTireForDetail.id === tireId) {
+      setSelectedTireForDetail(prev => prev ? {
+        ...prev,
+        imageFront: frontUrl.trim() || prev.imageFront,
+        imageProfile: profileUrl.trim() || prev.imageProfile,
+        image: frontUrl.trim() || prev.image
+      } : null);
+    }
+    setIsEditingPhotos(false);
+    setToastMessage('Fotografías frontal y de perfil actualizadas con éxito.');
+    setTimeout(() => setToastMessage(null), 3000);
   };
 
   // Export full catalog to CSV (Excel compatible)
@@ -478,17 +670,32 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
                 <span>Alta Producto</span>
               </button>
 
+              {/* Requirement 1: Depurar Catálogo (Eliminar Duplicados) */}
               <button
-                onClick={handleRestrictedReset}
-                className="p-2.5 rounded-xl bg-[#070D14] border border-red-500/30 text-red-400 hover:bg-red-500/10 transition-all cursor-pointer"
-                title="Restablecer Catálogo (Restringido con confirmación y auditoría)"
+                onClick={handleDeduplicateCatalog}
+                className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 hover:bg-amber-500/20 text-xs font-bold text-amber-400 hover:text-amber-300 transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
+                title="Depurar duplicados: consolida el catálogo a 1 registro por código y ajusta existencias a valores reales"
               >
-                <RotateCcw size={15} />
+                <Sparkles size={14} className="text-amber-400" />
+                <span className="hidden sm:inline">Depurar Duplicados</span>
               </button>
             </>
           )}
         </div>
       </header>
+
+      {/* Toast Feedback Banner */}
+      {toastMessage && (
+        <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-400 text-xs font-bold flex items-center justify-between shadow-lg">
+          <div className="flex items-center gap-2">
+            <Check size={16} className="text-emerald-400" />
+            <span>{toastMessage}</span>
+          </div>
+          <button onClick={() => setToastMessage(null)} className="p-1 hover:text-white">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Filter Chips Bar */}
       <div className="flex flex-wrap items-center gap-3 p-3 bg-[#0A111C] border border-[#1C2B3C] rounded-2xl text-xs">
@@ -763,18 +970,45 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
                           {t.max || 16}
                         </td>
                         <td className="p-3.5 text-center pr-5">
-                          <button
-                            disabled={!canSellOrQuote}
-                            onClick={() => canSellOrQuote && onAddToCart(t)}
-                            className={`p-1.5 rounded-lg transition-all ${
-                              canSellOrQuote 
-                                ? 'bg-[#0091DA]/20 hover:bg-[#0091DA] text-[#0091DA] hover:text-white cursor-pointer shadow-md' 
-                                : 'bg-slate-800 text-slate-600 cursor-not-allowed opacity-40'
-                            }`}
-                            title={canSellOrQuote ? `Cotizar / Vender esta llanta (${availableTotal} disponibles)` : 'BLOQUEADO: No hay piezas disponibles (Todas apartadas o agotadas)'}
-                          >
-                            <ShoppingCart size={14} />
-                          </button>
+                          <div className="flex items-center justify-center gap-1.5">
+                            {/* View Dual Photos & Specs */}
+                            <button
+                              onClick={() => {
+                                setSelectedTireForDetail(t);
+                                setActivePhotoTab('front');
+                                setIsEditingPhotos(false);
+                                setEditFrontUrl(t.imageFront || t.image || '');
+                                setEditProfileUrl(t.imageProfile || '');
+                              }}
+                              className="p-1.5 rounded-lg bg-[#070D14] border border-[#1C2B3C] hover:border-amber-400/60 text-amber-400 hover:text-white transition-all cursor-pointer shadow-sm"
+                              title="Ver fotos frontal y perfil, stock detallado y ficha técnica"
+                            >
+                              <Camera size={14} />
+                            </button>
+
+                            {/* WhatsApp Direct Quotation */}
+                            <button
+                              onClick={() => handleQuoteViaWhatsApp(t)}
+                              className="p-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white transition-all cursor-pointer shadow-sm border border-emerald-500/30"
+                              title="Enviar cotización profesional por WhatsApp con datos cargados"
+                            >
+                              <MessageCircle size={14} />
+                            </button>
+
+                            {/* Add to Cart / POS */}
+                            <button
+                              disabled={!canSellOrQuote}
+                              onClick={() => canSellOrQuote && onAddToCart(t)}
+                              className={`p-1.5 rounded-lg transition-all ${
+                                canSellOrQuote 
+                                  ? 'bg-[#0091DA]/20 hover:bg-[#0091DA] text-[#0091DA] hover:text-white cursor-pointer shadow-md' 
+                                  : 'bg-slate-800 text-slate-600 cursor-not-allowed opacity-40'
+                              }`}
+                              title={canSellOrQuote ? `Agregar a Nota (${availableTotal} disponibles)` : 'BLOQUEADO: No hay piezas disponibles'}
+                            >
+                              <ShoppingCart size={14} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -831,18 +1065,40 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
                   </div>
                 </div>
 
-                <button
-                  disabled={!canSell}
-                  onClick={() => canSell && onAddToCart(t)}
-                  className={`mt-4 w-full py-2 rounded-xl text-xs font-bold uppercase flex items-center justify-center gap-2 transition-all ${
-                    canSell 
-                      ? 'bg-[#0091DA] hover:bg-[#0091DA]/90 text-white cursor-pointer shadow-md' 
-                      : 'bg-slate-800 text-slate-600 cursor-not-allowed opacity-50'
-                  }`}
-                >
-                  <ShoppingCart size={14} /> 
-                  {canSell ? 'Agregar al Pedido' : 'Sin Existencia Libre'}
-                </button>
+                <div className="mt-4 flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setSelectedTireForDetail(t);
+                      setActivePhotoTab('front');
+                      setIsEditingPhotos(false);
+                      setEditFrontUrl(t.imageFront || t.image || '');
+                      setEditProfileUrl(t.imageProfile || '');
+                    }}
+                    className="p-2.5 rounded-xl bg-[#0A111C] border border-[#1C2B3C] hover:border-amber-400 text-amber-400 transition-all cursor-pointer shadow-sm"
+                    title="Ver Fotos Frontal & Perfil"
+                  >
+                    <Camera size={15} />
+                  </button>
+                  <button
+                    onClick={() => handleQuoteViaWhatsApp(t)}
+                    className="p-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30 transition-all cursor-pointer shadow-sm"
+                    title="Cotizar por WhatsApp"
+                  >
+                    <MessageCircle size={15} />
+                  </button>
+                  <button
+                    disabled={!canSell}
+                    onClick={() => canSell && onAddToCart(t)}
+                    className={`flex-1 py-2.5 rounded-xl text-xs font-bold uppercase flex items-center justify-center gap-1.5 transition-all ${
+                      canSell 
+                        ? 'bg-[#0091DA] hover:bg-[#0091DA]/90 text-white cursor-pointer shadow-md' 
+                        : 'bg-slate-800 text-slate-600 cursor-not-allowed opacity-50'
+                    }`}
+                  >
+                    <ShoppingCart size={14} /> 
+                    {canSell ? 'Agregar' : 'Sin Existencia'}
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -876,11 +1132,22 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
             </div>
 
             <div className="p-6 flex-1 overflow-y-auto space-y-4">
-              <div className="p-3.5 bg-[#070D14] border border-[#1C2B3C] rounded-2xl text-xs space-y-1 font-mono text-slate-300">
-                <p className="text-[#0091DA] font-bold">📋 Estructura de Columnas esperada desde Excel:</p>
-                <p className="text-[11px] text-slate-400">
-                  RIN | CODIGO | MEDIDA | MARCA | MODELO | PRECIO 1 | PRECIO 2 | HELIOS | SAN ANDRÉS | INDUSTRIAL | SUR PONIENTE | BODEGA 1 | BODEGA 2 | LOCAL | MIN | MAX
-                </p>
+              <div className="p-3.5 bg-[#070D14] border border-[#1C2B3C] rounded-2xl text-xs space-y-2 font-mono text-slate-300">
+                <div>
+                  <p className="text-[#0091DA] font-bold">📋 Modo 1: Catálogo e Inventario Completo (UPSERT Inteligente sin duplicar):</p>
+                  <p className="text-[10px] text-slate-400">
+                    RIN | CODIGO | MEDIDA | MARCA | MODELO | PRECIO 1 | PRECIO 2 | HELIOS | SAN ANDRÉS | INDUSTRIAL | SUR PONIENTE | BODEGA 1 | BODEGA 2 | LOCAL | MIN | MAX
+                  </p>
+                </div>
+                <div className="pt-2 border-t border-[#1C2B3C]/60">
+                  <p className="text-amber-400 font-bold">🎯 Modo 2: Actualización de MÍN, MÁX y LOCAL (Reales Mayo a Octubre):</p>
+                  <p className="text-[10px] text-slate-400">
+                    CODIGO | LOCAL | MIN | MAX &nbsp;(o simplemente: CODIGO | MIN | MAX)
+                  </p>
+                  <p className="text-[9px] text-slate-500 italic mt-0.5">
+                    * Actualiza únicamente los umbrales de alerta y anaquel sin alterar las existencias de stock físico.
+                  </p>
+                </div>
               </div>
 
               {importStatus && (
@@ -1178,6 +1445,235 @@ export const StockCatalogTable: React.FC<StockCatalogTableProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: TIRE DETAILS & DUAL PHOTOS (Requirement 12a & 12b) */}
+      {selectedTireForDetail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+          <div className="bg-[#0E1724] border border-[#1C2B3C] rounded-3xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden text-slate-200">
+            {/* Header */}
+            <div className="p-5 border-b border-[#1C2B3C] flex items-center justify-between bg-[#0A111C]">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+                  <Camera size={20} />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-mono text-[#0091DA] font-black uppercase">
+                      Código #{selectedTireForDetail.code || selectedTireForDetail.id}
+                    </span>
+                    <span className="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-mono">
+                      Rin {selectedTireForDetail.rim}"
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-black text-white uppercase italic tracking-tight">
+                    {selectedTireForDetail.brand} {selectedTireForDetail.model}
+                  </h3>
+                </div>
+              </div>
+              <button 
+                onClick={() => { setSelectedTireForDetail(null); setIsEditingPhotos(false); }}
+                className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/5 cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-6 flex-1 overflow-y-auto space-y-5 custom-scrollbar">
+              {/* Product main specs strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#070D14] border border-[#1C2B3C] rounded-2xl p-3 text-xs font-mono">
+                <div>
+                  <span className="text-[9px] uppercase text-slate-500 block font-bold">Medida</span>
+                  <span className="text-white font-bold text-sm">{selectedTireForDetail.size}</span>
+                </div>
+                <div>
+                  <span className="text-[9px] uppercase text-slate-500 block font-bold">Precio Mostrador</span>
+                  <span className="text-[#0091DA] font-black text-sm">${(selectedTireForDetail.price2 || selectedTireForDetail.price).toLocaleString()}</span>
+                </div>
+                <div>
+                  <span className="text-[9px] uppercase text-slate-500 block font-bold">Ubicación Local</span>
+                  <span className="text-amber-400 font-bold text-sm">{selectedTireForDetail.local || 'A-01'}</span>
+                </div>
+                <div>
+                  <span className="text-[9px] uppercase text-slate-500 block font-bold">Mín / Máx</span>
+                  <span className="text-slate-300 font-bold text-sm">{selectedTireForDetail.min || 2} / {selectedTireForDetail.max || 12}</span>
+                </div>
+              </div>
+
+              {/* 3 INVENTORY NUMBERS (Total, Apartadas, Disponibles) */}
+              <div className="grid grid-cols-3 gap-2 text-center font-mono">
+                <div className="bg-[#0A111C] border border-[#1C2B3C] rounded-2xl p-3">
+                  <span className="text-[9px] uppercase tracking-wider text-slate-400 block font-bold">Total Físico</span>
+                  <strong className="text-lg text-white">{selectedTireForDetail.stock} pzas</strong>
+                </div>
+                <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3">
+                  <span className="text-[9px] uppercase tracking-wider text-amber-400 block font-bold">Apartadas</span>
+                  <strong className="text-lg text-amber-300">{selectedTireForDetail.totalReserved || 0} pzas</strong>
+                </div>
+                <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3">
+                  <span className="text-[9px] uppercase tracking-wider text-emerald-400 block font-bold">Disponibles</span>
+                  <strong className="text-lg text-emerald-400">
+                    {selectedTireForDetail.availableStock ?? Math.max(0, selectedTireForDetail.stock - (selectedTireForDetail.totalReserved || 0))} pzas
+                  </strong>
+                </div>
+              </div>
+
+              {/* DUAL PHOTO VIEWER (Requirement 12a) */}
+              <div className="bg-[#070D14] border border-[#1C2B3C] rounded-2xl overflow-hidden">
+                <div className="flex border-b border-[#1C2B3C] bg-[#0A111C] p-1.5 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActivePhotoTab('front')}
+                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold uppercase transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      activePhotoTab === 'front'
+                        ? 'bg-[#0091DA] text-white shadow-md'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Eye size={13} />
+                    <span>Vista Frontal (Piso / Huella)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivePhotoTab('profile')}
+                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold uppercase transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      activePhotoTab === 'profile'
+                        ? 'bg-[#0091DA] text-white shadow-md'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <ImageIcon size={13} />
+                    <span>Vista Perfil (Costado / Rin)</span>
+                  </button>
+                </div>
+
+                {/* Photo Display Frame */}
+                <div className="p-4 flex flex-col items-center justify-center min-h-[260px] bg-black/40">
+                  {activePhotoTab === 'front' ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <img
+                        src={selectedTireForDetail.imageFront || selectedTireForDetail.image || 'https://images.unsplash.com/photo-1578844251758-2f71da64c96f?w=600&auto=format&fit=crop&q=80'}
+                        alt={`Vista Frontal ${selectedTireForDetail.brand}`}
+                        className="max-h-56 max-w-full object-contain rounded-xl drop-shadow-2xl border border-white/5"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1578844251758-2f71da64c96f?w=600&auto=format&fit=crop&q=80';
+                        }}
+                      />
+                      <span className="text-[10px] font-mono text-slate-500 uppercase tracking-widest mt-1">
+                        Huella / Piso de Rodamiento • {selectedTireForDetail.brand}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center gap-2">
+                      <img
+                        src={selectedTireForDetail.imageProfile || 'https://images.unsplash.com/photo-1580273916550-e323be2ae537?w=600&auto=format&fit=crop&q=80'}
+                        alt={`Vista Perfil ${selectedTireForDetail.brand}`}
+                        className="max-h-56 max-w-full object-contain rounded-xl drop-shadow-2xl border border-white/5"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1580273916550-e323be2ae537?w=600&auto=format&fit=crop&q=80';
+                        }}
+                      />
+                      <span className="text-[10px] font-mono text-slate-500 uppercase tracking-widest mt-1">
+                        Costado / Letras / Rin • {selectedTireForDetail.size}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Edit Photo URLs Trigger & Panel (Admin only) */}
+                {isAdmin && (
+                  <div className="p-3 bg-[#0A111C] border-t border-[#1C2B3C] text-xs">
+                    {!isEditingPhotos ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingPhotos(true)}
+                        className="text-[11px] font-bold text-[#0091DA] hover:underline flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Edit2 size={12} /> Modificar enlaces de fotos de esta llanta
+                      </button>
+                    ) : (
+                      <div className="space-y-3 pt-1">
+                        <p className="text-[10px] font-black uppercase text-amber-400">Actualizar URLs de Fotos:</p>
+                        <div className="space-y-2">
+                          <div>
+                            <label className="text-[9px] font-mono text-slate-400 uppercase">URL Foto Frontal (Piso):</label>
+                            <input
+                              type="url"
+                              value={editFrontUrl}
+                              onChange={(e) => setEditFrontUrl(e.target.value)}
+                              placeholder="https://..."
+                              className="w-full bg-[#070D14] border border-[#1C2B3C] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#0091DA]"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[9px] font-mono text-slate-400 uppercase">URL Foto Perfil (Costado):</label>
+                            <input
+                              type="url"
+                              value={editProfileUrl}
+                              onChange={(e) => setEditProfileUrl(e.target.value)}
+                              placeholder="https://..."
+                              className="w-full bg-[#070D14] border border-[#1C2B3C] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#0091DA]"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex gap-2 justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingPhotos(false)}
+                            className="px-3 py-1 bg-[#1C2B3C] rounded-lg text-slate-300 text-[10px] font-bold"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveTirePhotos(selectedTireForDetail.id, editFrontUrl, editProfileUrl)}
+                            className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white text-[10px] font-black uppercase"
+                          >
+                            Guardar Fotos
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div className="p-4 bg-[#0A111C] border-t border-[#1C2B3C] flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => handleQuoteViaWhatsApp(selectedTireForDetail)}
+                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-600/20"
+              >
+                <MessageCircle size={15} />
+                <span>Cotizar por WhatsApp</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddToCart(selectedTireForDetail);
+                    setSelectedTireForDetail(null);
+                  }}
+                  disabled={(selectedTireForDetail.availableStock ?? (selectedTireForDetail.stock - (selectedTireForDetail.totalReserved || 0))) <= 0}
+                  className="px-5 py-2.5 bg-[#0091DA] hover:bg-[#0091DA]/90 disabled:bg-slate-800 disabled:text-slate-600 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-[#0091DA]/20"
+                >
+                  <ShoppingCart size={15} />
+                  <span>Agregar al Pedido</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTireForDetail(null)}
+                  className="px-4 py-2.5 bg-[#1C2B3C] text-slate-300 hover:text-white rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

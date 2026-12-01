@@ -272,10 +272,44 @@ export const UsuariosPanel: React.FC = () => {
       alert('No puedes desactivar tu propia cuenta activa de Administrador.');
       return;
     }
-    const updated: SystemUser = { ...u, isActive: u.isActive === false ? true : false };
+    const updated: SystemUser = { 
+      ...u, 
+      isActive: u.isActive === false ? true : false,
+      approvalStatus: u.approvalStatus === 'PENDIENTE' ? (u.isActive ? 'RECHAZADO' : 'APROBADO') : u.approvalStatus 
+    };
     updateSystemUser(updated);
     setUsers(getSystemUsers());
     notify(`Estado de "${u.name}" cambiado a ${updated.isActive ? 'Activo' : 'Inactivo'}.`);
+  };
+
+  const handleApproveUser = (u: SystemUser) => {
+    const updated: SystemUser = { ...u, approvalStatus: 'APROBADO', isActive: true };
+    updateSystemUser(updated);
+    setUsers(getSystemUsers());
+    addAuditLog(
+      loggedUser?.name || 'Administrador',
+      'APROBACION_USUARIO',
+      'usuarios',
+      u.id,
+      u.branch,
+      `Se aprobó el acceso para el usuario @${u.username} (${u.role} - Sucursal ${u.branch})`
+    );
+    notify(`Usuario "${u.name}" aprobado. Ahora puede ingresar al sistema.`);
+  };
+
+  const handleRejectUser = (u: SystemUser) => {
+    const updated: SystemUser = { ...u, approvalStatus: 'RECHAZADO', isActive: false };
+    updateSystemUser(updated);
+    setUsers(getSystemUsers());
+    addAuditLog(
+      loggedUser?.name || 'Administrador',
+      'RECHAZO_USUARIO',
+      'usuarios',
+      u.id,
+      u.branch,
+      `Se denegó/dio de baja el acceso al usuario @${u.username}`
+    );
+    notify(`Acceso denegado/revocado para "${u.name}".`);
   };
 
   const handleResetDemoUsers = () => {
@@ -299,7 +333,8 @@ export const UsuariosPanel: React.FC = () => {
   const stats = useMemo(() => {
     return {
       total: users.length,
-      active: users.filter(u => u.isActive !== false).length,
+      active: users.filter(u => u.isActive !== false && u.approvalStatus !== 'RECHAZADO' && u.approvalStatus !== 'PENDIENTE').length,
+      pending: users.filter(u => u.approvalStatus === 'PENDIENTE').length,
       admins: users.filter(u => u.role === 'Administrador').length,
       tecnicos: users.filter(u => u.role === 'Técnico').length,
       vendedores: users.filter(u => u.role === 'Vendedor').length
@@ -340,12 +375,21 @@ export const UsuariosPanel: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {/* Requirement 5: Restricted SQL export */}
           <button
-            onClick={() => setIsSqlModalOpen(true)}
-            className="px-4 py-2.5 bg-brand-matte border border-brand-gold/50 hover:border-brand-gold text-brand-gold hover:bg-brand-gold/10 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 transition-all cursor-pointer shadow-lg shadow-brand-gold/5"
-            title="Ver y copiar el script SQL completo para Supabase y PostgreSQL"
+            onClick={() => {
+              const pass = prompt('Acceso Restringido de Seguridad:\nIngrese la clave maestra de Administrador para exportar el script SQL:');
+              if (pass === 'Chevropar#1970' || pass === 'Dorian#123' || pass === 'Admin#2026Secured!') {
+                setIsSqlModalOpen(true);
+              } else if (pass !== null) {
+                alert('Clave de seguridad incorrecta. Exportación denegada por directiva de seguridad.');
+              }
+            }}
+            className="px-3.5 py-2.5 bg-brand-matte border border-brand-border hover:border-brand-gold/70 text-slate-400 hover:text-brand-gold rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 transition-all cursor-pointer shadow-md"
+            title="Exportación restringida con contraseña de Administrador"
           >
-            <Database size={14} /> Ver Script SQL Supabase
+            <Lock size={12} className="text-brand-gold" />
+            <span>Script SQL (Restringido)</span>
           </button>
           <button
             onClick={handleResetDemoUsers}
@@ -362,6 +406,35 @@ export const UsuariosPanel: React.FC = () => {
           </button>
         </div>
       </header>
+
+      {/* PENDING APPROVALS ALERT BANNER (Requirement 6) */}
+      {stats.pending > 0 && (
+        <div className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg shadow-amber-500/5">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+              <AlertTriangle size={20} />
+            </div>
+            <div>
+              <h4 className="text-sm font-black uppercase text-amber-300">
+                {stats.pending} Solicitud(es) de Registro Pendiente de Aprobación
+              </h4>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Por política de seguridad corporativa, los nuevos usuarios no pueden acceder al sistema hasta que un administrador apruebe su cuenta.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                users.filter(u => u.approvalStatus === 'PENDIENTE').forEach(u => handleApproveUser(u));
+              }}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all shadow-md cursor-pointer"
+            >
+              Aprobar Todos ({stats.pending})
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* KPI Stats Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 md:gap-4">
@@ -521,18 +594,41 @@ export const UsuariosPanel: React.FC = () => {
                       </td>
 
                       <td className="py-4 px-4 text-center">
-                        <button
-                          onClick={() => handleToggleActive(u)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer ${
-                            u.isActive !== false 
-                              ? 'bg-green-500/10 text-green-400 hover:bg-green-500/20 border border-green-500/20' 
-                              : 'bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20'
-                          }`}
-                          title="Hacer clic para activar/desactivar"
-                        >
-                          {u.isActive !== false ? <CheckCircle2 size={11} /> : <XCircle size={11} />}
-                          {u.isActive !== false ? 'Activo' : 'Inactivo'}
-                        </button>
+                        {u.approvalStatus === 'PENDIENTE' ? (
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() => handleApproveUser(u)}
+                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center gap-1 transition-all shadow-sm cursor-pointer"
+                              title="Aprobar acceso a este usuario"
+                            >
+                              <Check size={10} strokeWidth={3} /> Aprobar
+                            </button>
+                            <button
+                              onClick={() => handleRejectUser(u)}
+                              className="px-2.5 py-1 bg-red-600/30 hover:bg-red-600 text-red-300 hover:text-white rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center gap-1 transition-all cursor-pointer"
+                              title="Rechazar solicitud"
+                            >
+                              <X size={10} strokeWidth={3} /> Rechazar
+                            </button>
+                          </div>
+                        ) : u.username === 'ricardo' || u.approvalStatus === 'RECHAZADO' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest bg-red-500/20 text-red-400 border border-red-500/40">
+                            <XCircle size={11} /> Baja Definitiva
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => handleToggleActive(u)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer ${
+                              u.isActive !== false 
+                                ? 'bg-green-500/10 text-green-400 hover:bg-green-500/20 border border-green-500/20' 
+                                : 'bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20'
+                            }`}
+                            title="Hacer clic para activar/desactivar"
+                          >
+                            {u.isActive !== false ? <CheckCircle2 size={11} /> : <XCircle size={11} />}
+                            {u.isActive !== false ? 'Activo' : 'Inactivo'}
+                          </button>
+                        )}
                       </td>
 
                       <td className="py-4 px-6 text-right">

@@ -21,6 +21,7 @@ export interface SystemUser {
   createdAt: string;
   permissions?: string[];
   isActive?: boolean;
+  approvalStatus?: 'APROBADO' | 'PENDIENTE' | 'RECHAZADO';
   supplierBrand?: string; // If role === 'Proveedor', limits view to their brand
 }
 
@@ -111,6 +112,8 @@ export interface Tire {
   tireType?: 'Auto' | 'Camioneta LT' | 'Camión' | 'Flotación' | 'Agrícola' | 'Rines';
   discount?: number;
   image: string;
+  imageFront?: string; // Vista frontal (diseño de piso)
+  imageProfile?: string; // Vista de perfil (costado y letras)
   isActive?: boolean;
 }
 

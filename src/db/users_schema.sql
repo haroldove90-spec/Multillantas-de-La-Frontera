@@ -2,8 +2,9 @@
 -- MULTILLANTAS DE LA FRONTERA S.A. DE C.V.
 -- ESQUEMA MAESTRO COMPLETO, DEFINITIVO Y AUTOCORRECTIVO PARA SUPABASE
 -- Compatible con: PostgreSQL 14+, PostgreSQL 15+, PostgreSQL 16+ & Supabase Database
--- Versión: 4.5 - Ciudad Acuña, Coahuila
--- Resuelve: Error 23514 (usuarios_branch_check) y Error 42P01 (relation clientes does not exist)
+-- Versión: 4.6 - Ciudad Acuña, Coahuila
+-- Resuelve: Error 42703 (column approval_status does not exist),
+--           Error 23514 (usuarios_branch_check) y Error 42P01 (relation clientes does not exist)
 -- ============================================================================
 
 -- 1. ACTIVACIÓN DE EXTENSIONES CRIPTOGRÁFICAS Y UUID
@@ -11,36 +12,124 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ============================================================================
--- 2. REPARACIÓN AUTOMÁTICA DE TABLAS Y RESTRICCIONES PREEXISTENTES
--- (Elimina restricciones obsoletas que causan error 23514 en bases ya creadas)
+-- 2. REPARACIÓN Y MIGRACIÓN AUTOMÁTICA DE TABLAS Y RESTRICCIONES PREEXISTENTES
+-- (Garantiza que cualquier tabla creada en versiones previas incorpore las nuevas columnas
+--  y actualice sus restricciones sin causar errores de sintaxis ni columnas inexistentes)
 -- ============================================================================
 DO $$ 
 BEGIN
-    -- A. Actualizar restricciones en tabla public.usuarios si ya existía
+    -- A. TABLA USUARIOS: Agregar columnas y actualizar restricciones si ya existía
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'usuarios') THEN
+        ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS approval_status VARCHAR(30) NOT NULL DEFAULT 'APROBADO';
+        ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+        ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS permissions TEXT[] NOT NULL DEFAULT ARRAY['dashboard']::TEXT[];
+        ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS branch VARCHAR(50) DEFAULT 'Helios';
+        ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS role VARCHAR(50) DEFAULT 'Vendedor';
+        ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+        ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+
+        UPDATE public.usuarios SET approval_status = 'APROBADO' WHERE approval_status IS NULL;
+
         ALTER TABLE public.usuarios DROP CONSTRAINT IF EXISTS usuarios_branch_check;
         ALTER TABLE public.usuarios DROP CONSTRAINT IF EXISTS usuarios_role_check;
+        ALTER TABLE public.usuarios DROP CONSTRAINT IF EXISTS usuarios_approval_status_check;
+
         ALTER TABLE public.usuarios ADD CONSTRAINT usuarios_branch_check 
             CHECK (branch IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Centro', 'Norte', 'Frontera', 'Matriz'));
         ALTER TABLE public.usuarios ADD CONSTRAINT usuarios_role_check 
             CHECK (role IN ('Administrador', 'Vendedor', 'Técnico', 'Cliente', 'Tienda en línea', 'Secretaria Facturista', 'Proveedor'));
+        ALTER TABLE public.usuarios ADD CONSTRAINT usuarios_approval_status_check 
+            CHECK (approval_status IN ('APROBADO', 'PENDIENTE', 'RECHAZADO'));
     END IF;
 
-    -- B. Actualizar restricciones en tabla public.clientes si ya existía
+    -- B. TABLA LLANTAS: Agregar fotos, multibodega y reservas si ya existía
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'llantas') THEN
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS image_front TEXT;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS image_profile TEXT;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS image TEXT;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS local VARCHAR(50) DEFAULT 'A-01';
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS min_stock INTEGER NOT NULL DEFAULT 4;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS max_stock INTEGER NOT NULL DEFAULT 16;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS is_lt BOOLEAN DEFAULT false;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS ply_rating VARCHAR(20);
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS load_speed_index VARCHAR(30);
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS msi_precio NUMERIC(12, 2);
+        
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS stock_total INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS stock_helios INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS stock_san_andres INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS stock_industrial INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS stock_sur_poniente INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS stock_bodega1 INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS stock_bodega2 INTEGER NOT NULL DEFAULT 0;
+
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_helios INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_san_andres INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_industrial INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_sur_poniente INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_bodega1 INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_bodega2 INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS total_apartadas INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS total_disponibles INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+    END IF;
+
+    -- C. TABLA CLIENTES: Actualizar restricciones si ya existía
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'clientes') THEN
+        ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS placa_vehiculo VARCHAR(30) DEFAULT 'S/P';
+        ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS rfc VARCHAR(20) DEFAULT 'XAXX010101000';
+        ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS telefono VARCHAR(50);
+        ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS direccion TEXT;
+        ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS sucursal_registro_id VARCHAR(50) DEFAULT 'Helios';
+        ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+
         ALTER TABLE public.clientes DROP CONSTRAINT IF EXISTS clientes_sucursal_registro_id_check;
         ALTER TABLE public.clientes ADD CONSTRAINT clientes_sucursal_registro_id_check 
             CHECK (sucursal_registro_id IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Centro', 'Norte', 'Frontera', 'Matriz'));
     END IF;
 
-    -- C. Actualizar restricciones en tabla public.apartados si ya existía
+    -- D. TABLA APARTADOS: Actualizar restricciones y columnas si ya existía
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'apartados') THEN
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS llanta_id VARCHAR(100);
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS sucursal VARCHAR(50) DEFAULT 'Helios';
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS cantidad INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS cliente_id UUID;
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS cliente_nombre VARCHAR(255) NOT NULL DEFAULT 'Cliente';
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS cliente_telefono VARCHAR(50);
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS cliente_placa VARCHAR(30) NOT NULL DEFAULT 'S/P';
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS unit_price NUMERIC(12, 2) NOT NULL DEFAULT 0;
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS total NUMERIC(12, 2) NOT NULL DEFAULT 0;
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS anticipo NUMERIC(12, 2) NOT NULL DEFAULT 0;
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS saldo_restante NUMERIC(12, 2) NOT NULL DEFAULT 0;
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS fecha_limite DATE NOT NULL DEFAULT (CURRENT_DATE + INTERVAL '15 days');
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS status VARCHAR(30) NOT NULL DEFAULT 'VIGENTE';
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS vendedor VARCHAR(100) NOT NULL DEFAULT 'Admin';
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS notes TEXT;
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS liquidated_at TIMESTAMP WITH TIME ZONE;
+        ALTER TABLE public.apartados ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP WITH TIME ZONE;
+
         ALTER TABLE public.apartados DROP CONSTRAINT IF EXISTS apartados_sucursal_check;
         ALTER TABLE public.apartados DROP CONSTRAINT IF EXISTS apartados_status_check;
         ALTER TABLE public.apartados ADD CONSTRAINT apartados_sucursal_check 
             CHECK (sucursal IN ('Helios', 'San Andrés', 'Industrial', 'Sur Poniente', 'Centro', 'Norte', 'Frontera', 'Matriz', 'Bodega 1', 'Bodega 2'));
         ALTER TABLE public.apartados ADD CONSTRAINT apartados_status_check 
             CHECK (status IN ('VIGENTE', 'LIQUIDADO', 'CANCELADO', 'VENCIDO'));
+    END IF;
+
+    -- E. TABLA ORDENES PROVEEDOR: Columna order_date si ya existía
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'ordenes_proveedor') THEN
+        ALTER TABLE public.ordenes_proveedor ADD COLUMN IF NOT EXISTS order_date DATE NOT NULL DEFAULT CURRENT_DATE;
+        ALTER TABLE public.ordenes_proveedor ADD COLUMN IF NOT EXISTS estimated_arrival DATE;
+        ALTER TABLE public.ordenes_proveedor ADD COLUMN IF NOT EXISTS carrier VARCHAR(100);
+        ALTER TABLE public.ordenes_proveedor ADD COLUMN IF NOT EXISTS registered_by VARCHAR(100);
+        ALTER TABLE public.ordenes_proveedor ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'PAGADO_EN_CAMINO';
+    END IF;
+
+    -- F. TABLA NOTAS SERVICIO: Anticipo, saldo y fecha límite si ya existía
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'notas_servicio') THEN
+        ALTER TABLE public.notas_servicio ADD COLUMN IF NOT EXISTS anticipo NUMERIC(12, 2);
+        ALTER TABLE public.notas_servicio ADD COLUMN IF NOT EXISTS saldo_restante NUMERIC(12, 2);
+        ALTER TABLE public.notas_servicio ADD COLUMN IF NOT EXISTS fecha_limite DATE;
     END IF;
 END $$;
 
@@ -90,9 +179,16 @@ CREATE TABLE IF NOT EXISTS public.usuarios (
     ),
     permissions TEXT[] NOT NULL DEFAULT ARRAY['dashboard']::TEXT[],
     is_active BOOLEAN NOT NULL DEFAULT true,
+    approval_status VARCHAR(30) NOT NULL DEFAULT 'APROBADO' CHECK (
+        approval_status IN ('APROBADO', 'PENDIENTE', 'RECHAZADO')
+    ),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Garantía de existencia de columna approval_status en usuarios
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS approval_status VARCHAR(30) NOT NULL DEFAULT 'APROBADO';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 
 -- ============================================================================
 -- 6. TABLA MAESTRA DE LLANTAS E INVENTARIO MULTIBODEGA
@@ -115,6 +211,8 @@ CREATE TABLE IF NOT EXISTS public.llantas (
     ply_rating VARCHAR(20),
     load_speed_index VARCHAR(30),
     image TEXT,
+    image_front TEXT,
+    image_profile TEXT,
     -- Existencias Físicas Totales y por Sucursal
     stock_total INTEGER NOT NULL DEFAULT 0,
     stock_helios INTEGER NOT NULL DEFAULT 0,
@@ -136,6 +234,18 @@ CREATE TABLE IF NOT EXISTS public.llantas (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Garantía de columnas añadidas en llantas
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS image_front TEXT;
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS image_profile TEXT;
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_helios INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_san_andres INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_industrial INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_sur_poniente INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_bodega1 INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS apartadas_bodega2 INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS total_apartadas INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.llantas ADD COLUMN IF NOT EXISTS total_disponibles INTEGER NOT NULL DEFAULT 0;
 
 -- ============================================================================
 -- 7. TABLA DE APARTADOS VINCULADOS A INVENTARIO (TOTAL / APARTADAS / DISPONIBLES)
@@ -223,7 +333,7 @@ CREATE TABLE IF NOT EXISTS public.ordenes_proveedor (
     proveedor VARCHAR(100) NOT NULL,
     items JSONB NOT NULL DEFAULT '[]'::JSONB,
     target_branch VARCHAR(50) NOT NULL,
-    order_date DATE NOT NULL,
+    order_date DATE NOT NULL DEFAULT CURRENT_DATE,
     estimated_arrival DATE NOT NULL,
     status VARCHAR(30) NOT NULL DEFAULT 'PAGADO_EN_CAMINO' CHECK (
         status IN ('COTIZADO', 'PAGADO_EN_CAMINO', 'RECIBIDO')
@@ -232,6 +342,8 @@ CREATE TABLE IF NOT EXISTS public.ordenes_proveedor (
     registered_by VARCHAR(100) NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE public.ordenes_proveedor ADD COLUMN IF NOT EXISTS order_date DATE NOT NULL DEFAULT CURRENT_DATE;
 
 -- ============================================================================
 -- 11. TABLA DE AUDITORÍA Y BITÁCORA INALTERABLE (CONTROL OPERATIVO)
@@ -324,7 +436,7 @@ CREATE POLICY "Acceso total a auditoria" ON public.auditoria_logs FOR ALL USING 
 -- 15. INSERCIÓN DE DATOS INICIALES (SUCURSALES, USUARIOS, CLIENTES Y LLANTAS)
 -- ============================================================================
 
--- A. TODAS LAS SUCURSALES OFICIALES (HELIOS, SAN ANDRÉS, INDUSTRIAL, SUR PONIENTE, CENTRO, NORTE, FRONTERA)
+-- A. TODAS LAS SUCURSALES OFICIALES
 INSERT INTO public.sucursales (id, nombre, direccion, telefono)
 VALUES
     ('Helios', 'Sucursal Helios (Matriz)', 'Blvd. Adolfo López Mateos 1420', '(877) 772-5500'),
@@ -341,7 +453,7 @@ ON CONFLICT (id) DO UPDATE SET
 
 -- B. HAROLD ANGUIANO (ADMINISTRADOR GENERAL - SUCURSAL HELIOS)
 -- Usuario: admin_123 | Clave: Chevropar#1970
-INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active)
+INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active, approval_status)
 VALUES (
     'a1000000-0000-0000-0000-000000000001',
     'Harold Anguiano',
@@ -350,7 +462,8 @@ VALUES (
     'Administrador',
     'Helios',
     ARRAY['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios']::TEXT[],
-    true
+    true,
+    'APROBADO'
 )
 ON CONFLICT (username) DO UPDATE SET
     nombre = EXCLUDED.nombre,
@@ -358,11 +471,12 @@ ON CONFLICT (username) DO UPDATE SET
     role = EXCLUDED.role,
     branch = EXCLUDED.branch,
     permissions = EXCLUDED.permissions,
-    is_active = EXCLUDED.is_active;
+    is_active = EXCLUDED.is_active,
+    approval_status = 'APROBADO';
 
 -- C. DORIAN ORLANDO (ADMINISTRADOR GENERAL - SUCURSAL HELIOS)
 -- Usuario: dorian_orlando | Contraseña: Dorian#123
-INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active)
+INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active, approval_status)
 VALUES (
     'a2000000-0000-0000-0000-000000000002',
     'Dorian Orlando',
@@ -371,7 +485,8 @@ VALUES (
     'Administrador',
     'Helios',
     ARRAY['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios']::TEXT[],
-    true
+    true,
+    'APROBADO'
 )
 ON CONFLICT (username) DO UPDATE SET
     nombre = EXCLUDED.nombre,
@@ -379,9 +494,105 @@ ON CONFLICT (username) DO UPDATE SET
     role = EXCLUDED.role,
     branch = EXCLUDED.branch,
     permissions = EXCLUDED.permissions,
-    is_active = EXCLUDED.is_active;
+    is_active = EXCLUDED.is_active,
+    approval_status = 'APROBADO';
 
--- D. CLIENTES BASE INICIALES
+-- D. USUARIO REVOCADO DEFINITIVAMENTE (RICARDO - SUR PONIENTE)
+INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active, approval_status)
+VALUES (
+    'a9000000-0000-0000-0000-000000000009',
+    'Ricardo (Baja Sur Poniente)',
+    'ricardo',
+    'Baja#Ricardo2026',
+    'Vendedor',
+    'Sur Poniente',
+    ARRAY[]::TEXT[],
+    false,
+    'RECHAZADO'
+)
+ON CONFLICT (username) DO UPDATE SET
+    is_active = false,
+    approval_status = 'RECHAZADO';
+
+-- E. USUARIOS OPERATIVOS DE LAS SUCURSALES (VENDEDOR, TÉCNICO, SECRETARIA, PROVEEDORES)
+INSERT INTO public.usuarios (id, nombre, username, password_hash, role, branch, permissions, is_active, approval_status)
+VALUES 
+    (
+        'a3000000-0000-0000-0000-000000000003',
+        'Administrador General',
+        'admin1',
+        'Admin#2026Secured!',
+        'Administrador',
+        'Industrial',
+        ARRAY['dashboard', 'ecommerce', 'taller', 'clientes', 'notas', 'credito-msi', 'facturacion', 'control-operativo', 'inventario', 'analytics', 'plataforma-cobro', 'usuarios']::TEXT[],
+        true,
+        'APROBADO'
+    ),
+    (
+        'a4000000-0000-0000-0000-000000000004',
+        'Vendedor Mostrador Helios',
+        'vendedor1',
+        'Ventas#Helios26',
+        'Vendedor',
+        'Helios',
+        ARRAY['dashboard', 'ecommerce', 'taller', 'clientes', 'facturacion', 'control-operativo', 'inventario']::TEXT[],
+        true,
+        'APROBADO'
+    ),
+    (
+        'a5000000-0000-0000-0000-000000000005',
+        'Técnico Bahías Industrial',
+        'tecnico1',
+        'Taller#Indus26',
+        'Técnico',
+        'Industrial',
+        ARRAY['dashboard', 'taller']::TEXT[],
+        true,
+        'APROBADO'
+    ),
+    (
+        'a6000000-0000-0000-0000-000000000006',
+        'Secretaría y Caja Sur Poniente',
+        'facturacion1',
+        'Factura#Sur26',
+        'Secretaria Facturista',
+        'Sur Poniente',
+        ARRAY['dashboard', 'clientes', 'notas', 'credito-msi', 'facturacion', 'inventario', 'analytics']::TEXT[],
+        true,
+        'APROBADO'
+    ),
+    (
+        'a7000000-0000-0000-0000-000000000007',
+        'Comercializadora Tornel B2B',
+        'proveedor_tornel',
+        'Tornel#Resurtido26',
+        'Proveedor',
+        'Helios',
+        ARRAY['ecommerce', 'inventario']::TEXT[],
+        true,
+        'APROBADO'
+    ),
+    (
+        'a8000000-0000-0000-0000-000000000008',
+        'Goodyear México B2B',
+        'proveedor_goodyear',
+        'Goodyear#Resurtido26',
+        'Proveedor',
+        'Helios',
+        ARRAY['ecommerce', 'inventario']::TEXT[],
+        true,
+        'APROBADO'
+    )
+ON CONFLICT (username) DO UPDATE SET
+    nombre = EXCLUDED.nombre,
+    password_hash = EXCLUDED.password_hash,
+    role = EXCLUDED.role,
+    branch = EXCLUDED.branch,
+    permissions = EXCLUDED.permissions,
+    is_active = EXCLUDED.is_active,
+    approval_status = EXCLUDED.approval_status;
+
+-- F. CLIENTES BASE INICIALES
 INSERT INTO public.clientes (id, nombre, rfc, telefono, direccion, placa_vehiculo, sucursal_registro_id)
 VALUES 
     ('c1000000-0000-0000-0000-000000000001', 'Transportes Acuña Express', 'TAE981015AA1', '877-100-2233', 'Parque Industrial Amistad 450', 'CU-8842-A', 'Helios'),
@@ -389,7 +600,7 @@ VALUES
     ('c3000000-0000-0000-0000-000000000003', 'Carlos Eduardo Reyes', 'XAXX010101000', '877-789-0123', 'Col. Centro 320', 'FB-1994-Z', 'Industrial')
 ON CONFLICT (id) DO NOTHING;
 
--- E. LLANTAS BASE DEL CATÁLOGO REAL
+-- G. LLANTAS BASE DEL CATÁLOGO REAL
 INSERT INTO public.llantas (
     id, codigo, marca, modelo, medida, rin, tipo, precio1, precio2, msi_precio, local, min_stock, max_stock,
     stock_total, stock_helios, stock_san_andres, stock_industrial, stock_sur_poniente, stock_bodega1, stock_bodega2,
@@ -408,7 +619,7 @@ ON CONFLICT (id) DO UPDATE SET
     stock_total = EXCLUDED.stock_total,
     stock_helios = EXCLUDED.stock_helios;
 
--- F. APARTADO INICIAL VINCULADO AL INVENTARIO
+-- H. APARTADO INICIAL VINCULADO AL INVENTARIO
 INSERT INTO public.apartados (
     id, folio, llanta_id, sucursal, cantidad, cliente_id, cliente_nombre, cliente_telefono, cliente_placa,
     unit_price, total, anticipo, saldo_restante, fecha_limite, status, vendedor, notes

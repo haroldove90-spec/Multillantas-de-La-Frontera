@@ -33,6 +33,7 @@ import {
   PhysicalCountRecord,
   deletePhysicalCount 
 } from '../utils/persistentStorage';
+import { AppLogo } from './AppLogo';
 
 export const ControlOperativoPanel: React.FC<{ currentUserName: string; currentBranch: Branch }> = ({ 
   currentUserName, 
@@ -223,7 +224,7 @@ export const ControlOperativoPanel: React.FC<{ currentUserName: string; currentB
       {/* Module Header */}
       <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
         <div className="flex items-center gap-6">
-          <img src="https://appdesign.appdesignproyectos.com/multillantas.png" alt="Logo" className="h-12 w-auto hidden md:block" />
+          <AppLogo className="h-12 w-auto hidden md:block" />
           <div>
             <div className="flex items-center gap-3 mb-2">
               <div className="w-10 h-10 bg-brand-red rounded-xl flex items-center justify-center text-white shadow-lg shadow-brand-red/20 border border-brand-red/30">

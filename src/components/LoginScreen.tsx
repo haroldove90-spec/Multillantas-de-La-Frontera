@@ -63,6 +63,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     });
 
     if (foundUser) {
+      if (
+        foundUser.username.toLowerCase() === 'ricardo' || 
+        foundUser.username.toLowerCase() === 'ricardo_sur' ||
+        foundUser.approvalStatus === 'RECHAZADO'
+      ) {
+        setLoginError('Acceso denegado: El usuario Ricardo (Sucursal Sur Poniente) ha sido dado de baja definitivamente del sistema.');
+        return;
+      }
+      if (foundUser.approvalStatus === 'PENDIENTE') {
+        setLoginError('Acceso pendiente: Su registro requiere aprobación por un Administrador antes de poder ingresar.');
+        return;
+      }
       if (foundUser.isActive === false) {
         setLoginError('Cuenta desactivada temporalmente por la administración.');
         return;
@@ -70,6 +82,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       saveLoggedUser(foundUser);
       onLoginSuccess(foundUser);
     } else {
+      // Check if user is ricardo even if wrong password attempted
+      if (targetUser === 'ricardo' || targetUser === 'ricardo_sur') {
+        setLoginError('Acceso denegado: El usuario Ricardo (Sucursal Sur Poniente) ha sido dado de baja definitivamente del sistema.');
+        return;
+      }
       setLoginError('Credenciales incorrectas. Verifique su usuario y contraseña.');
     }
   };
@@ -84,28 +101,39 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       return;
     }
 
+    const cleanUsername = regUsername.trim().toLowerCase();
+
+    // Prevent re-registering banned user Ricardo
+    if (cleanUsername === 'ricardo' || cleanUsername === 'ricardo_sur') {
+      setRegError('El registro para este nombre de usuario no está permitido.');
+      return;
+    }
+
     const users = getSystemUsers();
-    const usernameExists = users.some(u => u.username.toLowerCase() === regUsername.trim().toLowerCase());
+    const usernameExists = users.some(u => u.username.toLowerCase() === cleanUsername);
 
     if (usernameExists) {
       setRegError('El nombre de usuario ya está registrado en el sistema.');
       return;
     }
 
+    // Requirement 6: New user registrations require Admin approval (not open access)
     const newUser: SystemUser = {
       id: 'usr-' + Math.random().toString(36).substr(2, 9),
       name: regName.trim(),
-      username: regUsername.trim().toLowerCase(),
+      username: cleanUsername,
       password: regPassword,
       role: regRole,
       branch: regBranch,
+      isActive: false, // Closed by default
+      approvalStatus: 'PENDIENTE',
       createdAt: new Date().toISOString()
     };
 
     const updatedUsers = [...users, newUser];
     saveSystemUsers(updatedUsers);
 
-    setRegSuccess(`¡Usuario "${newUser.username}" registrado con éxito! Ya puedes iniciar sesión.`);
+    setRegSuccess(`¡Solicitud enviada para "${newUser.username}"! Su cuenta ha quedado registrada como PENDIENTE y podrá ingresar una vez que el Administrador la apruebe.`);
     
     // Reset fields
     setRegName('');
@@ -116,7 +144,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       setLoginUsername(newUser.username);
       setActiveTab('login');
       setRegSuccess('');
-    }, 2000);
+    }, 4000);
   };
 
   return (
