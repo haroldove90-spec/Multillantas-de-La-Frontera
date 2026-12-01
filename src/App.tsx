@@ -467,7 +467,7 @@ export default function App() {
         `}>
           <div className="h-full flex flex-col p-6">
             <div className="mb-10 flex items-center justify-between">
-              <AppLogo className="h-10 w-auto" showSubtitle />
+              <AppLogo className="h-10 w-auto" />
               <button 
                 onClick={() => setIsSidebarOpen(false)} 
                 className="lg:hidden text-slate-400 p-2 hover:bg-white/5 rounded-full outline-none"
@@ -520,16 +520,12 @@ export default function App() {
               >
                 <Menu size={28} />
               </button>
-              <div className="hidden lg:flex items-center gap-3">
-                <ShieldCheck size={24} className="text-brand-gold" />
-                <div>
-                  <h1 className="text-xs font-black uppercase tracking-widest text-white/90">Multillantas <span className="text-brand-gold">Pro</span></h1>
-                  <p className="text-[9px] font-bold text-slate-600 uppercase tracking-tighter">Gestión de Taller y Stock</p>
+              <div className="flex items-center gap-3">
+                <AppLogo className="h-10 lg:h-12 w-auto" />
+                <div className="hidden sm:flex flex-col border-l border-brand-border/60 pl-3">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-white leading-tight">Multillantas de la Frontera</span>
+                  <span className="text-[8px] font-bold text-brand-gold uppercase tracking-wider">Sucursal {branch}</span>
                 </div>
-              </div>
-              {/* Mobile header brand logo with fallback */}
-              <div className="lg:hidden">
-                <AppLogo className="h-8 w-auto" />
               </div>
             </div>
 

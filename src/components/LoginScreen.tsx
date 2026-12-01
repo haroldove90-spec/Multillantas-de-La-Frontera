@@ -125,6 +125,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-[#0091DA]/15 rounded-full blur-[140px] pointer-events-none" />
       <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-[#0091DA]/10 rounded-full blur-[140px] pointer-events-none" />
 
+      {/* Logo no encapsulado arriba del formulario */}
+      <div className="mb-6 flex flex-col items-center select-none">
+        <AppLogo className="w-72 sm:w-80 md:w-96 max-w-[85vw] h-auto drop-shadow-[0_10px_30px_rgba(0,145,218,0.2)]" />
+      </div>
+
       {/* Main card box container */}
       <motion.div 
         initial={{ opacity: 0, y: 25 }}
@@ -132,16 +137,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         transition={{ duration: 0.5 }}
         className="w-full max-w-lg bg-[#0E1724]/90 border border-[#1C2B3C] backdrop-blur-3xl rounded-[2.5rem] shadow-[0_20px_70px_rgba(0,145,218,0.08)] overflow-hidden flex flex-col"
       >
-        <div className="p-8 pb-6 border-b border-[#1C2B3C] bg-[#0A111C]/80 flex flex-col items-center text-center">
-          <AppLogo className="h-16 w-auto mb-4" />
+        <div className="p-6 pb-5 border-b border-[#1C2B3C] bg-[#0A111C]/80 flex flex-col items-center text-center">
           <h2 className="text-xl md:text-2xl font-black italic uppercase text-white tracking-tight flex items-center gap-2">
             MULTILLANTAS <span className="text-[#0091DA]">DE LA FRONTERA</span>
           </h2>
-          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mt-1.5 flex items-center gap-2 justify-center">
+          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mt-1 flex items-center gap-2 justify-center">
             <span className="w-2 h-2 rounded-full bg-[#0091DA] animate-pulse" />
-            Acceso Corporativo Seguro V4.2
+            Acceso Corporativo Seguro
           </p>
-          <p className="text-[9px] font-mono text-slate-500 mt-1 uppercase">
+          <p className="text-[9px] font-mono text-slate-500 mt-0.5 uppercase">
             Suc. Helios • San Andrés • Industrial • Sur Poniente
           </p>
         </div>
@@ -248,47 +252,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                   <LogIn size={15} /> Entrar al Sistema
                 </button>
 
-                <div className="pt-2">
-                  <div className="flex items-center gap-2 mb-2.5">
-                    <div className="h-px bg-[#1C2B3C] flex-1" />
-                    <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">
-                      Acceso Rápido Administradores
-                    </span>
-                    <div className="h-px bg-[#1C2B3C] flex-1" />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 font-sans">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLoginUsername('dorian_orlando');
-                        setLoginPassword('Dorian#123');
-                        handleLogin(undefined, 'dorian_orlando', 'Dorian#123');
-                      }}
-                      className="p-2.5 bg-[#070D14] hover:bg-[#0091DA]/15 border border-[#1C2B3C] hover:border-[#0091DA]/50 rounded-2xl text-left transition-all cursor-pointer group"
-                    >
-                      <p className="text-[11px] font-bold text-white group-hover:text-[#0091DA] flex items-center gap-1.5">
-                        <User size={13} className="text-[#0091DA]" /> Dorian Orlando
-                      </p>
-                      <p className="text-[9px] font-mono text-slate-400 mt-0.5">@dorian_orlando</p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLoginUsername('admin_123');
-                        setLoginPassword('Chevropar#1970');
-                        handleLogin(undefined, 'admin_123', 'Chevropar#1970');
-                      }}
-                      className="p-2.5 bg-[#070D14] hover:bg-[#0091DA]/15 border border-[#1C2B3C] hover:border-[#0091DA]/50 rounded-2xl text-left transition-all cursor-pointer group"
-                    >
-                      <p className="text-[11px] font-bold text-white group-hover:text-amber-400 flex items-center gap-1.5">
-                        <User size={13} className="text-amber-400" /> Harold Anguiano
-                      </p>
-                      <p className="text-[9px] font-mono text-slate-400 mt-0.5">@admin_123</p>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-[#1C2B3C] text-center">
+                <div className="pt-4 border-t border-[#1C2B3C] text-center">
                   <p className="text-[10px] text-slate-400 font-mono flex items-center justify-center gap-1.5">
                     <ShieldCheck size={13} className="text-[#0091DA]" />
                     Acceso protegido con cifrado y cierre de sesión automático por pestaña
