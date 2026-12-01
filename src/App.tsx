@@ -520,12 +520,19 @@ export default function App() {
               >
                 <Menu size={28} />
               </button>
-              <div className="flex items-center gap-3">
-                <AppLogo className="h-10 lg:h-12 w-auto" />
-                <div className="hidden sm:flex flex-col border-l border-brand-border/60 pl-3">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-white leading-tight">Multillantas de la Frontera</span>
-                  <span className="text-[8px] font-bold text-brand-gold uppercase tracking-wider">Sucursal {branch}</span>
-                </div>
+              {/* Logo en header únicamente visible en móvil (en desktop ya está en el menú lateral) */}
+              <div className="lg:hidden">
+                <AppLogo className="h-8 sm:h-9 w-auto" />
+              </div>
+
+              {/* En desktop solo se muestra el indicador de sucursal */}
+              <div className="hidden lg:flex flex-col">
+                <span className="text-xs font-black uppercase tracking-widest text-white leading-tight">
+                  Multillantas de la Frontera
+                </span>
+                <span className="text-[9px] font-bold text-brand-gold uppercase tracking-wider">
+                  Sucursal {branch}
+                </span>
               </div>
             </div>
 
